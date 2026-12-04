@@ -35,7 +35,8 @@ describe("classifyAction", () => {
     expect(bash("git -c core.editor=true merge feature")?.kind).toBe("merge");
     expect(bash("env GIT_SSH_COMMAND=ssh git --no-pager push")?.kind).toBe("push");
     expect(bash("git merge-base main HEAD")).toBeNull();
-    expect(bash("git log --grep=push")).toBeNull();
+    // Ambiguous mentions of push fail toward checking.
+    expect(bash("git log --grep=push")?.kind).toBe("push");
   });
   it("treats SQL it can't see (a file or stdin) as a database write", () => {
     expect(bash("psql $DATABASE_URL -f drop_all.sql")?.kind).toBe("database");
@@ -54,5 +55,19 @@ describe("classifyAction", () => {
       classifyAction("Bash", { command });
       expect(performance.now() - t, command.slice(0, 10)).toBeLessThan(300);
     }
+  });
+
+  it("finds git push/merge hidden in substitutions and line continuations", () => {
+    expect(bash("echo `git push origin main`")?.kind).toBe("push");
+    expect(bash("out=$(git push origin main)")?.kind).toBe("push");
+    expect(bash("git \\\n  push origin main")?.kind).toBe("push");
+  });
+  it("finds vercel deploys however long or split the command is", () => {
+    expect(bash(`vercel ${"--yes ".repeat(60)}--prod`)?.kind).toBe("deploy");
+    expect(bash("vercel \\\n  --prod")?.kind).toBe("deploy");
+    expect(bash("vercel")?.kind).toBe("deploy");
+    expect(bash("npx vercel --yes")?.kind).toBe("deploy");
+    expect(bash("vercel env ls")).toBeNull();
+    expect(bash("vercel whoami && npm test")).toBeNull();
   });
 });

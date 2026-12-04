@@ -53,6 +53,12 @@ describe("redactSecrets", () => {
     expect(redactSecrets("PASSWORD=abc next")).toBe("PASSWORD=[redacted] next");
   });
 
+  it("redacts quoted values with escaped quotes, no closing quote, or over 1000 chars", () => {
+    expect(redactSecrets('password="abc\\"def ghi" next')).toBe('password="[redacted]" next');
+    expect(redactSecrets('token="unterminated secret value')).not.toContain("secret value");
+    expect(redactSecrets(`api_key='${"z".repeat(1500)}'`)).not.toContain("zzzz");
+  });
+
   it("redacts before cutting long input, including a private key with no end marker", () => {
     const text = `${"a ".repeat(9_000)}-----BEGIN PRIVATE KEY-----\n${"M".repeat(5000)}`;
     const out = redactSecrets(text);

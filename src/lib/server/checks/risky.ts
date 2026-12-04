@@ -11,8 +11,11 @@ const MIGRATION =
 const SQL_CLIENT = /\b(psql|mysql|sqlite3)\b/i;
 /** SQL the hook can't read: a file, a redirect, or a pipe into the client. */
 const HIDDEN_SQL = /\s(-f|--file)[\s=]|<|\|\s*(psql|mysql|sqlite3)\b/i;
-const DEPLOY =
-  /\bvercel\b[^|;&\n]{0,200}?(\bdeploy\b|--prod\b)|\b(npm|pnpm|yarn)\s+run\s+deploy\b|\bfly\s+deploy\b|\bkubectl\s+apply\b|\bterraform\s+apply\b/i;
+const DEPLOY = /\b(npm|pnpm|yarn)\s+run\s+deploy\b|\bfly\s+deploy\b|\bkubectl\s+apply\b|\bterraform\s+apply\b/i;
+/** Fallback for git push/merge the tokenizer can't see (substitutions, quoting): fail toward checking. */
+const GIT_FALLBACK = /\bgit\b[^\n;&|]{0,200}?\b(push|merge)(?![-\w])/i;
+/** vercel subcommands that don't deploy. */
+const VERCEL_READ_ONLY = new Set(["env", "ls", "list", "logs", "inspect", "whoami", "login", "logout", "link", "pull", "dev", "help", "domains", "dns", "certs", "teams", "switch", "project", "projects", "alias", "secrets", "integration", "git", "build", "init", "rollback", "promote", "bisect", "redeploy", "remove", "rm", "--version", "-v", "--help", "-h"]);
 const GH_MERGE = /\bgh\s+pr\s+merge\b/i;
 const DB_MCP_TOOL = /^mcp__.*(postgres|mysql|sql|supabase|neon|database|db)/i;
 /** git global options that take a separate value. */
@@ -25,19 +28,41 @@ function around(command: string, index: number): string {
   return command.slice(start, start + MAX_SUMMARY);
 }
 
+/** Joins backslash-newline continuations so a split command reads as one line. */
+const joinLines = (command: string) => command.replace(/\\\r?\n/g, " ");
+
+const clean = (t: string) => t.replace(/^[`'"\\$(]+|[`'"\\)]+$/g, "");
+
+/** A vercel invocation that deploys: `vercel`, `vercel deploy`, or anything with --prod. */
+function vercelDeploy(command: string): number | null {
+  const tokens = [...command.matchAll(/[^\s;&|()]+|[;&|()\n]/g)];
+  for (let i = 0; i < tokens.length; i++) {
+    if (!/(^|\/)vercel$/.test(clean(tokens[i][0]))) continue;
+    let sub: string | null = null;
+    let prod = false;
+    for (let j = i + 1; j < tokens.length && !/^[;&|()\n]$/.test(tokens[j][0]); j++) {
+      const t = clean(tokens[j][0]);
+      if (t === "--prod" || t.startsWith("--prod=") || t === "--target=production") prod = true;
+      else if (sub === null && !t.startsWith("-")) sub = t;
+    }
+    if (prod || sub === null || sub === "deploy" || !VERCEL_READ_ONLY.has(sub)) return tokens[i].index ?? 0;
+  }
+  return null;
+}
+
 /** Finds `git [global options] push|merge` in any segment of a shell command. */
 function gitSubcommand(command: string): { sub: "push" | "merge"; index: number } | null {
   const tokens = [...command.matchAll(/[^\s;&|()]+|[;&|()\n]/g)];
   for (let i = 0; i < tokens.length; i++) {
-    const word = tokens[i][0].replace(/^['"]+|['"]+$/g, "");
+    const word = clean(tokens[i][0]);
     if (!/(^|\/)git$/.test(word)) continue;
     let j = i + 1;
     while (j < tokens.length) {
-      const t = tokens[j][0].replace(/^['"]+|['"]+$/g, "");
+      const t = clean(tokens[j][0]);
       if (!t.startsWith("-")) break;
       j += GIT_OPTS_WITH_VALUE.has(t) ? 2 : 1;
     }
-    const sub = tokens[j]?.[0].replace(/^['"]+|['"]+$/g, "");
+    const sub = tokens[j] ? clean(tokens[j][0]) : undefined;
     if (sub === "push" || sub === "merge") return { sub, index: tokens[j].index ?? 0 };
   }
   return null;
@@ -56,14 +81,18 @@ export function classifyAction(toolName: string, toolInput: unknown): RiskyActio
   if (toolName === "Bash") {
     const raw = (toolInput as { command?: unknown } | null)?.command;
     if (typeof raw !== "string" || !raw.trim()) return null;
-    const command = raw.trim();
+    const command = joinLines(raw.trim());
     if (MIGRATION.test(command)) return { kind: "database", summary: around(command, indexOf(MIGRATION, command)) };
     if (SQL_CLIENT.test(command) && (SQL_WRITE.test(command) || HIDDEN_SQL.test(command)))
       return { kind: "database", summary: around(command, indexOf(SQL_CLIENT, command)) };
     if (DEPLOY.test(command)) return { kind: "deploy", summary: around(command, indexOf(DEPLOY, command)) };
+    const vercel = vercelDeploy(command);
+    if (vercel !== null) return { kind: "deploy", summary: around(command, vercel) };
     if (GH_MERGE.test(command)) return { kind: "merge", summary: around(command, indexOf(GH_MERGE, command)) };
     const git = gitSubcommand(command);
     if (git) return { kind: git.sub, summary: around(command, git.index) };
+    const loose = GIT_FALLBACK.exec(command);
+    if (loose) return { kind: loose[1].toLowerCase() === "merge" ? "merge" : "push", summary: around(command, loose.index) };
     return null;
   }
   if (DB_MCP_TOOL.test(toolName)) {
