@@ -6,19 +6,22 @@ import type {
   Check,
   Connection,
   Member,
-  Outcome,
   Project,
+  ProjectSummary,
   Role,
   RuleDraft,
-  RuleSource,
   RuleWithStats,
+  SaveRuleInput,
   Scope,
   Settings,
   Stats,
   Tool,
   Topic,
+  ViolationQuery,
   ViolationRow,
 } from "./types";
+
+export type { ProjectSummary, SaveRuleInput, ViolationQuery };
 
 export class ApiError extends Error {}
 
@@ -65,7 +68,6 @@ export const useTopics = () => useQuery({ queryKey: keys.topics, queryFn: () => 
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: () => request<Settings>("/api/settings") });
 export const useStats = () => useQuery({ queryKey: keys.stats, queryFn: () => request<Stats>("/api/stats") });
 
-export type ProjectSummary = Project & { ruleCount: number; violationsThisWeek: number };
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: () => request<ProjectSummary[]>("/api/projects") });
 export const useProject = (id: string) =>
   useQuery({
@@ -85,7 +87,6 @@ export const useRule = (id: string | undefined) =>
     enabled: Boolean(id),
   });
 
-export type ViolationQuery = { scope?: Scope | ""; projectId?: string; user?: string; outcome?: Outcome | ""; minPriority?: number; ruleId?: string };
 export const useViolations = (p: ViolationQuery) =>
   useQuery({ queryKey: keys.violations(p), queryFn: () => request<ViolationRow[]>(`/api/checks${qs({ view: "violations", ...p })}`) });
 
@@ -131,17 +132,6 @@ export function useDraftRule() {
   });
 }
 
-export type SaveRuleInput = {
-  scope: Scope;
-  projectId: string | null;
-  topicId: string;
-  title: string;
-  text: string;
-  appliesWhen: string;
-  priority: number;
-  source: RuleSource;
-  createdBy: string;
-};
 
 export function useCreateRule() {
   const qc = useQueryClient();

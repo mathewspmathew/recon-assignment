@@ -156,3 +156,22 @@ export interface Settings {
   model: string;
   bands: { tipMax: number; warnMax: number };
 }
+
+/** What the rule editor sends to create a rule. */
+export type SaveRuleInput = {
+  scope: Scope;
+  projectId: string | null;
+  topicId: string;
+  title: string;
+  text: string;
+  appliesWhen: string;
+  priority: number;
+  source: RuleSource;
+  createdBy: string;
+};
+
+/** A project card: the project plus its counts. */
+export type ProjectSummary = Project & { ruleCount: number; violationsThisWeek: number };
+
+/** Filters for the violations log. `user` is a member id. */
+export type ViolationQuery = { scope?: Scope | ""; projectId?: string; user?: string; outcome?: Outcome | ""; minPriority?: number; ruleId?: string };

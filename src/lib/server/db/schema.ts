@@ -1,4 +1,4 @@
-import { boolean, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 import type { Outcome, Role, RuleSource, Scope, Tool, Verdict, MatchStatus } from "@/lib/types";
 
 /** Words the keyword fallback looks for, per rule. */
@@ -23,17 +23,21 @@ export const members = pgTable("members", {
   role: text("role").$type<Role>().notNull(),
   title: text("title").notNull().default(""),
   onCall: boolean("on_call").notNull().default(false),
+  /** Insertion order, so lists keep the order people were added in. */
+  sort: serial("sort"),
 });
 
 export const topics = pgTable("topics", {
   id: text("id").primaryKey(),
   name: text("name").notNull().unique(),
+  sort: serial("sort"),
 });
 
 export const projects = pgTable("projects", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
+  sort: serial("sort"),
 });
 
 export const projectMembers = pgTable(
