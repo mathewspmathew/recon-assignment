@@ -23,6 +23,13 @@ const TIMEOUT_MS = 20_000;
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
 
+/** Running token totals for this process (the eval prints them). */
+const usage = { calls: 0, promptTokens: 0, completionTokens: 0 };
+export const llmUsage = () => ({ ...usage });
+export function resetLlmUsage() {
+  Object.assign(usage, { calls: 0, promptTokens: 0, completionTokens: 0 });
+}
+
 export function llmConfigured() {
   return Boolean(process.env.OPENROUTER_API_KEY);
 }
@@ -60,7 +67,13 @@ async function complete(messages: Message[], req: LlmRequest<unknown>, signal: A
     throw new LlmError(`OpenRouter request failed: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!res.ok) throw new LlmError(`OpenRouter returned HTTP ${res.status}.`);
-  const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
+  const data = (await res.json().catch(() => null)) as {
+    choices?: { message?: { content?: unknown } }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  } | null;
+  usage.calls++;
+  usage.promptTokens += data?.usage?.prompt_tokens ?? 0;
+  usage.completionTokens += data?.usage?.completion_tokens ?? 0;
   const content = data?.choices?.[0]?.message?.content;
   if (typeof content !== "string") throw new LlmError("OpenRouter returned no message content.");
   return content;

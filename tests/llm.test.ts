@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { getLlm, llmConfigured, LlmError, openRouterLlm, setLlmForTests, type Llm } from "@/lib/server/llm";
+import { getLlm, llmConfigured, LlmError, llmUsage, openRouterLlm, resetLlmUsage, setLlmForTests, type Llm } from "@/lib/server/llm";
 
 const schema = z.object({ ok: z.boolean() });
 const req = { name: "probe", system: "sys", user: "hello", schema };
 
 function reply(content: string, status = 200) {
-  return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content } }] }), {
+  return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 100, completion_tokens: 7, total_tokens: 107 } }), {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -88,6 +88,13 @@ describe("OpenRouter client", () => {
     expect(llmConfigured()).toBe(false);
     await expect(openRouterLlm(req)).rejects.toBeInstanceOf(LlmError);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("adds up token usage across calls, re-asks included", async () => {
+    resetLlmUsage();
+    fetchMock.mockResolvedValueOnce(reply('{"ok":"yes"}')).mockResolvedValueOnce(reply('{"ok":true}'));
+    await openRouterLlm(req);
+    expect(llmUsage()).toEqual({ calls: 2, promptTokens: 200, completionTokens: 14 });
   });
 
   it("getLlm returns the test override when set", async () => {

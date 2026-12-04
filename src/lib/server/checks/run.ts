@@ -42,7 +42,7 @@ export async function runCheck(input: RunCheckInput, deps: { llm?: Llm; db?: Db 
   try {
     if (llm === openRouterLlm && !llmConfigured()) throw new Error("OPENROUTER_API_KEY is not set.");
     const { system, user: userMsg } = buildJudgePrompt(
-      { userName: user.name, projectName: project.name, weekdayName: WEEKDAYS[weekday] ?? "Friday", onCallName: onCall?.name ?? null, rules },
+      { userName: user.name, projectName: project.name, projectDescription: project.description, weekdayName: WEEKDAYS[weekday] ?? "Friday", onCallName: onCall?.name ?? null, rules },
       request,
     );
     raw = (await llm({ name: "recon_judgement", system, user: userMsg, schema: JudgementSchema })).matches;

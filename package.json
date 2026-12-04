@@ -11,7 +11,8 @@
     "test:migrate": "tsx --env-file=.env.test.local scripts/db.ts migrate",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=.env.local scripts/db.ts migrate",
-    "db:seed": "tsx --env-file=.env.local scripts/db.ts seed"
+    "db:seed": "tsx --env-file=.env.local scripts/db.ts seed",
+    "eval": "tsx --env-file=.env.local --env-file=.env.test.local scripts/eval.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
