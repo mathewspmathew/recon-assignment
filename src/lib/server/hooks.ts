@@ -1,0 +1,69 @@
+import type { Check } from "@/lib/types";
+import type { Caller } from "./auth";
+import { classifyAction } from "./checks/risky";
+import { runCheck } from "./checks/run";
+import { getDb } from "./db/client";
+import { formatCheck } from "./mcp/tools";
+import { listChecks } from "./repo/checks";
+import { logConnection } from "./repo/keys";
+
+/** Claude Code hook replies. `{}` means "carry on". */
+export type HookReply = Record<string, unknown>;
+
+const WINDOW_MS = 30 * 60_000;
+
+/** UserPromptSubmit: adds Recon's answer as context when a prompt conflicts. Never blocks. */
+export async function promptHook(caller: Caller, body: { prompt?: unknown }): Promise<HookReply> {
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt) return {};
+  await logConnection(getDb(), { keyId: caller.keyId, tool: caller.tool, method: "hook:UserPromptSubmit" });
+  const check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt, tool: caller.tool });
+  if (!check.matches.some((m) => m.status === "conflict")) return {};
+  return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `Recon (Northwind's rules) checked this request:\n\n${formatCheck(check)}` } };
+}
+
+const decide = (permissionDecision: "deny" | "ask", permissionDecisionReason: string): HookReply => ({
+  hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason },
+});
+
+/** True when this caller recorded an outcome in the last 30 minutes that covers every stop-level rule. */
+async function coveredByRecentOutcome(caller: Caller, check: Check): Promise<boolean> {
+  const needed = check.matches.filter((m) => m.status === "conflict" && m.priority >= 8).map((m) => m.ruleId);
+  const recent = await listChecks(getDb(), { userId: caller.userId, projectId: caller.projectId, since: new Date(Date.now() - WINDOW_MS) });
+  return recent.some(
+    (c) =>
+      c.id !== check.id &&
+      (c.outcome === "complied" || c.outcome === "overridden") &&
+      needed.every((id) => c.matches.some((m) => m.ruleId === id && m.status === "conflict")),
+  );
+}
+
+/** PreToolUse: checks risky commands (push, merge, deploy, database writes) before they run. */
+export async function actionHook(caller: Caller, body: { tool_name?: unknown; tool_input?: unknown }): Promise<HookReply> {
+  const action = classifyAction(typeof body.tool_name === "string" ? body.tool_name : "", body.tool_input);
+  if (!action) return {};
+  await logConnection(getDb(), { keyId: caller.keyId, tool: caller.tool, method: "hook:PreToolUse" });
+  const check = await runCheck({
+    userId: caller.userId,
+    projectId: caller.projectId,
+    prompt: `About to ${action.kind}: ${action.summary}`,
+    tool: caller.tool,
+  });
+  const conflicts = check.matches.filter((m) => m.status === "conflict");
+  const firmest = conflicts[0];
+
+  if (check.verdict === "block") {
+    const rule = conflicts.find((m) => m.priority >= 10)!;
+    return decide("deny", `Blocked by rule #${rule.ruleNumber} (priority 10). This can't be overridden; ask a lead to change the rule.`);
+  }
+  if (check.verdict === "stop") {
+    if (await coveredByRecentOutcome(caller, check)) return {};
+    return decide(
+      "deny",
+      `Recon: this runs into rule #${firmest.ruleNumber} "${firmest.ruleTitle}" (priority ${firmest.priority}): ${firmest.quote} ` +
+        `Either follow the rule, or ask the user for a reason and record an override with recon_record_outcome (check_id: ${check.id}), then try again.`,
+    );
+  }
+  if (check.verdict === "warn") return decide("ask", `Recon: ${check.reply} (rule #${firmest.ruleNumber}, check_id: ${check.id})`);
+  return {};
+}
