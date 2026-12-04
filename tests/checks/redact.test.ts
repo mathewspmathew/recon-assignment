@@ -31,4 +31,28 @@ describe("redactSecrets", () => {
     redactSecrets(evil);
     expect(performance.now() - t).toBeLessThan(200);
   });
+
+  it("redacts long names, long values, quoted JSON keys and multiline separators in full", () => {
+    const longName = `MY_${"VERY_".repeat(12)}LONG_DATABASE_PASSWORD=hunter2hunter2`;
+    expect(redactSecrets(longName)).toBe(`MY_${"VERY_".repeat(12)}LONG_DATABASE_PASSWORD=[redacted]`);
+    const longValue = `api_key=${"x".repeat(500)}`;
+    expect(redactSecrets(longValue)).toBe("api_key=[redacted]");
+    expect(redactSecrets('{"password": "hunter2hunter2"}')).toBe('{"password": "[redacted]"}');
+    expect(redactSecrets("SECRET\n=\nabcdef123456")).toBe("SECRET\n=\n[redacted]");
+  });
+
+  it("redacts before cutting long input, including a private key with no end marker", () => {
+    const text = `${"a ".repeat(9_000)}-----BEGIN PRIVATE KEY-----\n${"M".repeat(5000)}`;
+    const out = redactSecrets(text);
+    expect(out).not.toContain("MMMM");
+    expect(out.length).toBeLessThanOrEqual(20_000);
+  });
+
+  it("stays fast on other adversarial shapes", () => {
+    for (const evil of ["-----BEGIN PRIVATE KEY-----".repeat(40_000), "a-".repeat(50_000), "token-".repeat(20_000), `${"a".repeat(200_000)}`, `${"password ".repeat(50_000)}`]) {
+      const t = performance.now();
+      redactSecrets(evil);
+      expect(performance.now() - t).toBeLessThan(300);
+    }
+  });
 });
