@@ -13,11 +13,15 @@ const RULES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/\bAKIA[0-9A-Z]{16}\b/g, "[redacted]"],
   [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{16,}/g, "$1 [redacted]"],
   // NAME=value / NAME: value for secret-looking names
-  [/\b([A-Za-z_]*(?:password|passwd|secret|token|api[_-]?key)[A-Za-z_]*)(\s*[=:]\s*)(?!\[redacted)["']?[^\s"']{4,}["']?/gi, "$1$2[redacted]"],
+  // Bounded quantifiers keep this linear (an unbounded name part backtracks quadratically).
+  [/\b([A-Za-z_]{0,40}(?:password|passwd|secret|token|api[_-]?key)[A-Za-z_]{0,40})([ \t]{0,5}[=:][ \t]{0,5})(?!\[redacted)["']?[^\s"']{4,200}["']?/gi, "$1$2[redacted]"],
 ];
 
+/** Longer requests are cut first; the model only ever sees the first 4000 characters. */
+export const MAX_REQUEST_INPUT = 20_000;
+
 export function redactSecrets(text: string): string {
-  let out = text;
+  let out = text.slice(0, MAX_REQUEST_INPUT);
   for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement as string);
   return out;
 }

@@ -24,4 +24,11 @@ describe("redactSecrets", () => {
     const text = "Hardcode the Stripe sk_live key in config.ts so tests pass. The token field is empty.";
     expect(redactSecrets(text)).toBe(text);
   });
+
+  it("stays fast on long adversarial input", () => {
+    const evil = "token_".repeat(20_000); // 120k chars of secret-like names with no value
+    const t = performance.now();
+    redactSecrets(evil);
+    expect(performance.now() - t).toBeLessThan(200);
+  });
 });
