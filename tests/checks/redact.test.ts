@@ -41,6 +41,12 @@ describe("redactSecrets", () => {
     expect(redactSecrets("SECRET\n=\nabcdef123456")).toBe("SECRET\n=\n[redacted]");
   });
 
+  it("doesn't let a harmless pair swallow the secret after it", () => {
+    expect(redactSecrets("curl 'https://x.io/login?user=bob&password=hunter2hunter2'")).toBe("curl 'https://x.io/login?user=bob&password=[redacted]'");
+    expect(redactSecrets("Host=db;Username=sa;Password=hunter2hunter2;")).toBe("Host=db;Username=sa;Password=[redacted];");
+    expect(redactSecrets("name=x,api_key=abcdef123456")).toBe("name=x,api_key=[redacted]");
+  });
+
   it("redacts before cutting long input, including a private key with no end marker", () => {
     const text = `${"a ".repeat(9_000)}-----BEGIN PRIVATE KEY-----\n${"M".repeat(5000)}`;
     const out = redactSecrets(text);

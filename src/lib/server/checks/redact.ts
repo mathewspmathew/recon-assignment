@@ -23,7 +23,7 @@ const PATTERNS: [RegExp, string | ((...m: string[]) => string)][] = [
   // NAME=value, NAME: value, "name": "value". Matches whole identifiers only (the
   // lookbehind stops a start in mid-word), then checks the name separately.
   [
-    /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_-]*)(["']?\s*[=:]\s*)(["']?)(?!\[redacted)([^\s"']{4,})/g,
+    /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_-]*)(["']?\s*[=:]\s*)(["']?)(?!\[redacted)([^\s"'&;,]{4,})/g,
     (m: string, name: string, sep: string, quote: string) => (SECRET_NAME.test(name) ? `${name}${sep}${quote}[redacted]` : m),
   ],
 ];
