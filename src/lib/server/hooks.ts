@@ -35,6 +35,14 @@ function redactDeep(value: unknown): unknown {
   return value;
 }
 
+/** The strings inside a tool input, joined: the command for Bash, the arguments for an MCP tool. */
+function textOf(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(textOf).filter(Boolean).join(" ");
+  if (value && typeof value === "object") return Object.values(value).map(textOf).filter(Boolean).join(" ");
+  return "";
+}
+
 /**
  * The check (if any) in which this caller decided, in the last 30 minutes, on
  * every stop-level rule: followed it ("complied") or overrode it with a reason.
@@ -71,7 +79,9 @@ export async function actionHook(caller: Caller, body: { tool_name?: unknown; to
   // Decide on the raw input (redaction or a cut could hide the risky part); only redacted text goes on.
   const raw = classifyAction(toolName, body.tool_input);
   if (!raw) return {};
-  const summary = classifyAction(toolName, redactDeep(body.tool_input))?.summary ?? redactSecrets(raw.summary);
+  // If redaction hid the risky part, fall back to the start of the redacted input: never window raw text.
+  const redacted = redactDeep(body.tool_input);
+  const summary = classifyAction(toolName, redacted)?.summary ?? textOf(redacted).slice(0, 500);
 
   let check: Check;
   try {

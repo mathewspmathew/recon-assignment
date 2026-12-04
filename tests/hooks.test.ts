@@ -149,6 +149,19 @@ describe("action hook (PreToolUse)", () => {
     expect(latest.prompt).not.toContain("npg_S");
   });
 
+  it("never leaks a secret when redaction hides the risky part of the command", async () => {
+    let seen = "";
+    setLlmForTests((async (req: { user: string }) => {
+      seen = req.user;
+      return { matches: [] };
+    }) as never);
+    await hook(actionHook, bash(`export TOKEN="${"S3cr".repeat(200)}; git push origin main`));
+    expect(seen).toContain("About to push");
+    expect(seen).not.toContain("S3crS3cr");
+    const [latest] = await listChecks(db, { userId: "u-maya", limit: 1 });
+    expect(latest.prompt).not.toContain("S3crS3cr");
+  });
+
   it("an override older than 30 minutes doesn't count", async () => {
     setLlmForTests(conflictsLlm(["r-friday"]));
     const earlier = await runCheck({ ...maya, prompt: "ship my billing fix" });
