@@ -1,7 +1,7 @@
 export type Scope = "org" | "project";
 export type Role = "lead" | "engineer";
 export type RuleSource = "ai" | "as-written";
-export type Band = "tip" | "warn" | "stop";
+export type Band = "tip" | "warn" | "stop" | "block";
 export type MatchStatus = "ok" | "conflict" | "unclear";
 export type Verdict = "clear" | Band;
 export type Outcome = "pending" | "complied" | "overridden";

@@ -33,6 +33,7 @@ const VERDICT = {
   tip: { title: "A tip before you go", tone: BAND_CLASS.tip.soft },
   warn: { title: "Check this before you go", tone: BAND_CLASS.warn.soft },
   stop: { title: "Stop: this needs a reason", tone: BAND_CLASS.stop.soft },
+  block: { title: "Blocked: this can't go ahead", tone: BAND_CLASS.block.soft },
 } as const;
 
 function Result({ check }: { check: Check }) {
@@ -42,6 +43,7 @@ function Result({ check }: { check: Check }) {
   const [reason, setReason] = useState("");
   const conflicts = check.matches.filter((m) => m.status === "conflict");
   const needsReason = conflicts.some((m) => m.priority >= 8);
+  const blocker = conflicts.find((m) => m.priority >= 10);
   const v = VERDICT[check.verdict];
 
   const decide = (outcome: "complied" | "overridden") =>
@@ -112,7 +114,19 @@ function Result({ check }: { check: Check }) {
 
           {conflicts.length > 0 && check.outcome === "pending" && (
             <div className="flex flex-col gap-3 border-t border-border pt-4">
-              {overriding ? (
+              {blocker ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-sm text-foreground">
+                    A priority 10 rule blocks this. Only a lead can change the rule.{" "}
+                    <Link href={`/app/rules/${blocker.ruleId}`} className="text-pine underline-offset-4 hover:underline">
+                      See rule #{blocker.ruleNumber}
+                    </Link>
+                  </p>
+                  <Btn onClick={() => decide("complied")} disabled={record.isPending}>
+                    Follow the rule
+                  </Btn>
+                </div>
+              ) : overriding ? (
                 <>
                   <label htmlFor="reason" className="text-sm text-foreground">
                     Why go ahead anyway?{" "}

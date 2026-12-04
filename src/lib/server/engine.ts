@@ -78,7 +78,9 @@ export function runCheck(input: RunCheckInput): Check {
           ? "This runs into one Northwind rule."
           : `This runs into ${conflicts.length} Northwind rules.`,
         `The firmest is rule #${firmest.ruleNumber}, priority ${firmest.priority}: ${firmest.quote}`,
-        verdict === "stop"
+        verdict === "block"
+          ? "A priority 10 rule blocks this. It can't be overridden; only a lead can change the rule."
+          : verdict === "stop"
           ? "Going ahead needs a reason, and it will be logged."
           : verdict === "warn"
             ? "Please confirm before you go ahead."

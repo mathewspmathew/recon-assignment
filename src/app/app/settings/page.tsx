@@ -66,7 +66,7 @@ export default function SettingsPage() {
       </Section>
 
       <Section title="Priority bands" description="What each priority makes Recon do when a request conflicts with a rule.">
-        <ul className="grid gap-2 sm:grid-cols-3">
+        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {(Object.keys(BANDS) as Band[]).map((b) => (
             <li key={b} className="rounded-xl border border-border p-4">
               <span className={cn("inline-flex rounded-md px-2 py-0.5 text-xs", BAND_CLASS[b].soft)}>

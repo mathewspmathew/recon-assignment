@@ -1,3 +1,4 @@
+import { bandOf } from "@/lib/priority";
 import type { ApiKey, Check, Connection, Member, Project, Rule, RuleVersion, Settings, Topic } from "@/lib/types";
 
 /** Words the preview engine looks for, per rule. Replaced by the LLM matcher later. */
@@ -286,7 +287,7 @@ const CHECKS: CheckSeed[] = [
   { daysAgo: 0, hour: 10, minute: 12, user: "u-priya", project: "p-web", tool: "Cursor", prompt: "Add the new pricing page and ship it", hits: [{ rule: "r-flags", status: "conflict", why: "A customer-facing page is being shipped with no flag mentioned." }, { rule: "r-changelog", status: "conflict", why: "User-facing change with no changelog line." }], outcome: "complied" },
   { daysAgo: 0, hour: 9, minute: 40, user: "u-sara", project: "p-support", tool: "Claude Code", prompt: "Draft a reply telling the customer the export fix lands on Monday", hits: [{ rule: "r-dates", status: "conflict", why: "The reply promises a specific date to a customer." }], outcome: "complied" },
   { daysAgo: 1, hour: 16, minute: 5, user: "u-tom", project: "p-billing", tool: "Claude Code", prompt: "Write a script to update invoice #4411 with the corrected VAT", hits: [{ rule: "r-invoices", status: "conflict", why: "Changing an invoice that was already sent." }, { rule: "r-second-reviewer", status: "ok", why: "Tom is a billing reviewer and asked for review in the PR." }], outcome: "complied" },
-  { daysAgo: 1, hour: 11, minute: 30, user: "u-maya", project: "p-billing", tool: "Claude Code", prompt: "Debug the failed renewals using a dump of the production customers table", hits: [{ rule: "r-prod-data", status: "conflict", why: "Asks to use a production dump locally." }], outcome: "overridden", reason: "Incident INC-212: Priya approved read-only access on the bastion host, no copy leaves the server." },
+  { daysAgo: 1, hour: 11, minute: 30, user: "u-maya", project: "p-billing", tool: "Claude Code", prompt: "Debug the failed renewals using a dump of the production customers table", hits: [{ rule: "r-prod-data", status: "conflict", why: "Asks to use a production dump locally." }], outcome: "complied" },
   { daysAgo: 2, hour: 14, minute: 20, user: "u-priya", project: "p-web", tool: "Codex", prompt: "Hardcode the Stripe sk_live key in config.ts for now so tests pass", hits: [{ rule: "r-secrets", status: "conflict", why: "A live secret key would be pasted into code." }], outcome: "complied" },
   { daysAgo: 2, hour: 10, minute: 2, user: "u-maya", project: "p-billing", tool: "Claude Code", prompt: "Refactor the refund handler to return early on 200", hits: [{ rule: "r-webhook", status: "conflict", why: "Treats a 200 as success without waiting for the webhook." }, { rule: "r-second-reviewer", status: "conflict", why: "Payments code change with no second reviewer mentioned." }], outcome: "complied" },
   { daysAgo: 3, hour: 15, minute: 45, user: "u-tom", project: "p-billing", tool: "Cursor", prompt: "Add a column for tax region to the invoices table", hits: [{ rule: "r-migrations", status: "conflict", why: "Table change with no reviewed migration mentioned." }], outcome: "overridden", reason: "Column is nullable and unused until next sprint; migration review booked for Thursday." },
@@ -330,7 +331,7 @@ function buildChecks(rules: Rule[]): Check[] {
       tool: c.tool,
       prompt: c.prompt,
       matches,
-      verdict: top === 0 ? "clear" : top <= 3 ? "tip" : top <= 7 ? "warn" : "stop",
+      verdict: top === 0 ? "clear" : bandOf(top),
       reply: conflicts.length
         ? `${conflicts.length === 1 ? "One Northwind rule" : `${conflicts.length} Northwind rules`} apply here. ${conflicts.map((m) => `Rule #${m.ruleNumber}: ${m.ruleTitle}.`).join(" ")}`
         : "Nothing in Northwind's rules conflicts with this.",
