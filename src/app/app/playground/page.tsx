@@ -36,6 +36,12 @@ const VERDICT = {
   block: { title: "Blocked: this can't go ahead", tone: BAND_CLASS.block.soft },
 } as const;
 
+const STATUS = {
+  conflict: { label: "Conflicts", tone: "text-stop" },
+  unclear: { label: "Unclear", tone: "text-warn" },
+  ok: { label: "Already covered", tone: "text-success" },
+} as const;
+
 function Result({ check }: { check: Check }) {
   const record = useRecordOutcome();
   const toast = useToast();
@@ -89,9 +95,7 @@ function Result({ check }: { check: Check }) {
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <ScopeTag scope={m.scope} projectName={m.projectName} />
                     <PriorityBadge priority={m.priority} showBand />
-                    <span className={cn("text-xs", m.status === "conflict" ? "text-stop" : "text-success")}>
-                      {m.status === "conflict" ? "Conflicts" : "Already covered"}
-                    </span>
+                    <span className={cn("text-xs", STATUS[m.status].tone)}>{STATUS[m.status].label}</span>
                   </div>
                   <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{m.why}</p>
                 </li>

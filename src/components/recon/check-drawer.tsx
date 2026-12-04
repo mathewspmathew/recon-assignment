@@ -41,7 +41,9 @@ export function CheckDetail({ check }: { check: Check }) {
                 <ScopeTag scope={m.scope} projectName={m.projectName} />
                 <PriorityBadge priority={m.priority} showBand />
                 <span className="text-xs text-muted-foreground">version {m.ruleVersion}</span>
-                <span className={cn("text-xs", m.status === "conflict" ? "text-stop" : "text-success")}>{STATUS_TEXT[m.status]}</span>
+                <span className={cn("text-xs", m.status === "conflict" ? "text-stop" : m.status === "unclear" ? "text-warn" : "text-success")}>
+                  {STATUS_TEXT[m.status]}
+                </span>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-foreground">{m.why}</p>
               <p className="mt-2 border-l-2 border-sage pl-3 text-sm italic leading-relaxed text-muted-foreground">{m.quote}</p>

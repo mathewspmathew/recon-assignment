@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { runCheck } from "@/lib/server/checks/keyword";
+import { runCheck } from "@/lib/server/checks/run";
 import { getDb } from "@/lib/server/db/client";
 import { bad, body, ok } from "@/lib/server/http";
 import { listChecks, listViolations } from "@/lib/server/repo/checks";
