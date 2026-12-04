@@ -22,9 +22,15 @@ const PATTERNS: [RegExp, string | ((...m: string[]) => string)][] = [
   [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{16,}/g, "$1 [redacted]"],
   // NAME=value, NAME: value, "name": "value". Matches whole identifiers only (the
   // lookbehind stops a start in mid-word), then checks the name separately.
+  // Quoted values are taken whole (up to 1000 chars, which keeps this linear);
+  // bare values stop at whitespace or & ; , so one pair can't swallow the next.
   [
-    /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_-]*)(["']?\s*[=:]\s*)(["']?)(?!\[redacted)([^\s"'&;,]{4,})/g,
-    (m: string, name: string, sep: string, quote: string) => (SECRET_NAME.test(name) ? `${name}${sep}${quote}[redacted]` : m),
+    /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_-]*)(["']?\s*[=:]\s*)(?!\[redacted)("[^"\n]{0,1000}"|'[^'\n]{0,1000}'|[^\s"'&;,]+)/g,
+    (m: string, name: string, sep: string, value: string) => {
+      if (!SECRET_NAME.test(name)) return m;
+      const q = value[0] === '"' || value[0] === "'" ? value[0] : "";
+      return `${name}${sep}${q}[redacted]${q}`;
+    },
   ],
 ];
 

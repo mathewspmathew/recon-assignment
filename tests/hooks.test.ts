@@ -8,6 +8,7 @@ import { DEMO_KEYS } from "@/lib/server/db/seed-data";
 import { setLlmForTests } from "@/lib/server/llm";
 import { recordOutcome } from "@/lib/server/repo/checks";
 import { createRule } from "@/lib/server/repo/rules";
+import { actionHook as actionHookLogic } from "@/lib/server/hooks";
 import { createTestDb } from "./helpers/db";
 import { conflictsLlm } from "./helpers/llm";
 
@@ -83,6 +84,21 @@ describe("action hook (PreToolUse)", () => {
     await recordOutcome(db, earlier.id, "overridden", "Priya approved in #oncall.");
     const body = await (await hook(actionHook, bash("git push origin main"))).json();
     expect(body).toEqual({});
+  });
+
+  it("a recorded 'complied' doesn't lift the deny: only an override with a reason does", async () => {
+    setLlmForTests(conflictsLlm(["r-friday"]));
+    const earlier = await runCheck({ ...maya, prompt: "ship my billing fix" });
+    await recordOutcome(db, earlier.id, "complied");
+    const body = await (await hook(actionHook, bash("git push origin main"))).json();
+    expect(body.hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+
+  it("asks the user instead of failing open when the check itself fails", async () => {
+    setLlmForTests(conflictsLlm(["r-friday"]));
+    const reply = await actionHookLogic({ keyId: "k-1", userId: "u-maya", projectId: "p-gone", tool: "Claude Code" }, bash("git push origin main"));
+    expect(reply).toMatchObject({ hookSpecificOutput: { permissionDecision: "ask" } });
+    expect(JSON.stringify(reply)).toContain("couldn't check");
   });
 
   it("an override older than 30 minutes doesn't count", async () => {

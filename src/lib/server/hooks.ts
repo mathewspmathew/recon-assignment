@@ -26,14 +26,19 @@ const decide = (permissionDecision: "deny" | "ask", permissionDecisionReason: st
   hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason },
 });
 
-/** True when this caller recorded an outcome in the last 30 minutes that covers every stop-level rule. */
+/**
+ * True when this caller recorded an override (which always has a reason at
+ * priority 8+) in the last 30 minutes covering every stop-level rule. A recorded
+ * "complied" doesn't lift a deny (spec: "no recorded override").
+ */
 async function coveredByRecentOutcome(caller: Caller, check: Check): Promise<boolean> {
   const needed = check.matches.filter((m) => m.status === "conflict" && m.priority >= 8).map((m) => m.ruleId);
   const recent = await listChecks(getDb(), { userId: caller.userId, projectId: caller.projectId, since: new Date(Date.now() - WINDOW_MS) });
   return recent.some(
     (c) =>
       c.id !== check.id &&
-      (c.outcome === "complied" || c.outcome === "overridden") &&
+      c.outcome === "overridden" &&
+      Boolean(c.reason?.trim()) &&
       needed.every((id) => c.matches.some((m) => m.ruleId === id && m.status === "conflict")),
   );
 }
@@ -42,13 +47,15 @@ async function coveredByRecentOutcome(caller: Caller, check: Check): Promise<boo
 export async function actionHook(caller: Caller, body: { tool_name?: unknown; tool_input?: unknown }): Promise<HookReply> {
   const action = classifyAction(typeof body.tool_name === "string" ? body.tool_name : "", body.tool_input);
   if (!action) return {};
-  await logConnection(getDb(), { keyId: caller.keyId, tool: caller.tool, method: "hook:PreToolUse" });
-  const check = await runCheck({
-    userId: caller.userId,
-    projectId: caller.projectId,
-    prompt: `About to ${action.kind}: ${action.summary}`,
-    tool: caller.tool,
-  });
+  let check: Check;
+  try {
+    await logConnection(getDb(), { keyId: caller.keyId, tool: caller.tool, method: "hook:PreToolUse" });
+    check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt: `About to ${action.kind}: ${action.summary}`, tool: caller.tool });
+  } catch (e) {
+    // A risky action Recon couldn't check goes to the user, never silently through.
+    console.warn(`[recon] action hook check failed: ${e instanceof Error ? e.message : "unknown error"}`);
+    return decide("ask", `Recon couldn't check this ${action.kind} against Northwind's rules. Ask the user before running it.`);
+  }
   const conflicts = check.matches.filter((m) => m.status === "conflict");
   const firmest = conflicts[0];
 
@@ -57,7 +64,7 @@ export async function actionHook(caller: Caller, body: { tool_name?: unknown; to
     return decide("deny", `Blocked by rule #${rule.ruleNumber} (priority 10). This can't be overridden; ask a lead to change the rule.`);
   }
   if (check.verdict === "stop") {
-    if (await coveredByRecentOutcome(caller, check)) return {};
+    if (await coveredByRecentOutcome(caller, check).catch(() => false)) return {};
     return decide(
       "deny",
       `Recon: this runs into rule #${firmest.ruleNumber} "${firmest.ruleTitle}" (priority ${firmest.priority}): ${firmest.quote} ` +

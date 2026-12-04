@@ -47,6 +47,12 @@ describe("redactSecrets", () => {
     expect(redactSecrets("name=x,api_key=abcdef123456")).toBe("name=x,api_key=[redacted]");
   });
 
+  it("redacts quoted values with spaces and short secrets in full", () => {
+    expect(redactSecrets('password: "correct horse battery staple"')).toBe('password: "[redacted]"');
+    expect(redactSecrets("secret='a b c d'")).toBe("secret='[redacted]'");
+    expect(redactSecrets("PASSWORD=abc next")).toBe("PASSWORD=[redacted] next");
+  });
+
   it("redacts before cutting long input, including a private key with no end marker", () => {
     const text = `${"a ".repeat(9_000)}-----BEGIN PRIVATE KEY-----\n${"M".repeat(5000)}`;
     const out = redactSecrets(text);

@@ -29,4 +29,30 @@ describe("classifyAction", () => {
   it("npm test → null", () => expect(bash("npm test")).toBeNull());
   it("Edit tool → null", () => expect(classifyAction("Edit", { file_path: "a.ts", old_string: "git push", new_string: "x" })).toBeNull());
   it("cuts the summary to 500 characters", () => expect(bash(`git push ${"x".repeat(900)}`)!.summary).toHaveLength(500));
+
+  it("sees git subcommands behind global options", () => {
+    expect(bash("git -C ../billing push origin main")?.kind).toBe("push");
+    expect(bash("git -c core.editor=true merge feature")?.kind).toBe("merge");
+    expect(bash("env GIT_SSH_COMMAND=ssh git --no-pager push")?.kind).toBe("push");
+    expect(bash("git merge-base main HEAD")).toBeNull();
+    expect(bash("git log --grep=push")).toBeNull();
+  });
+  it("treats SQL it can't see (a file or stdin) as a database write", () => {
+    expect(bash("psql $DATABASE_URL -f drop_all.sql")?.kind).toBe("database");
+    expect(bash("cat fix.sql | psql $DATABASE_URL")?.kind).toBe("database");
+    expect(bash("psql $DATABASE_URL < fix.sql")?.kind).toBe("database");
+  });
+  it("shows the model the risky part of a long command, not just its start", () => {
+    const summary = bash(`echo ${"a".repeat(900)} && git push --force origin main`)!.summary;
+    expect(summary.length).toBeLessThanOrEqual(500);
+    expect(summary).toContain("git push --force origin main");
+  });
+
+  it("stays fast on long adversarial commands", () => {
+    for (const command of ["vercel ".repeat(20_000), `git ${"-c ".repeat(40_000)}`, "git ".repeat(40_000), 'x="'.repeat(30_000)]) {
+      const t = performance.now();
+      classifyAction("Bash", { command });
+      expect(performance.now() - t, command.slice(0, 10)).toBeLessThan(300);
+    }
+  });
 });
