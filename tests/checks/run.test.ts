@@ -92,6 +92,24 @@ describe("runCheck", () => {
     expect((await listChecks(db, { userId: "u-maya" }))[0].prompt).toBe("Debug with postgresql://[redacted]@db.example.com/app");
   });
 
+  it("decides the weekday in RECON_TIMEZONE, not the server's UTC clock", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T02:00:00Z")); // Saturday in UTC, Friday 18:00 in Los Angeles
+    process.env.RECON_TIMEZONE = "America/Los_Angeles";
+    try {
+      let system = "";
+      const llm = (async (req: { system: string }) => {
+        system = req.system;
+        return { matches: [] };
+      }) as Llm;
+      await runCheck({ userId: "u-maya", projectId: "p-billing", prompt: "ship it", tool: "Claude Code" }, { llm, db });
+      expect(system).toContain("Today is Friday");
+    } finally {
+      delete process.env.RECON_TIMEZONE;
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects an unknown user or project", async () => {
     await expect(runCheck({ ...maya, userId: "u-nobody" }, { llm: (async () => ({ matches: [] })) as Llm, db })).rejects.toThrow("Unknown user or project.");
   });

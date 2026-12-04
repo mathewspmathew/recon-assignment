@@ -208,6 +208,30 @@ export async function listViolations(db: Db, q: ViolationQuery = {}): Promise<Vi
   }));
 }
 
+const SETTLE_WINDOW_MS = 30 * 60_000;
+
+/**
+ * The same situation often produces several checks (the prompt hook, then
+ * recon_check, then the push hook). Once the person decides, their other pending
+ * checks in this project from the last 30 minutes whose conflicts are all covered
+ * by this decision take the same outcome, so they don't stay open forever.
+ */
+async function settleRelated(db: Db, decided: Check, outcome: Outcome, reason: string | null) {
+  const covered = new Set(decided.matches.filter((m) => m.status === "conflict").map((m) => m.ruleId));
+  if (!covered.size) return;
+  const since = new Date(Date.now() - SETTLE_WINDOW_MS);
+  const pending = await listChecks(db, { userId: decided.userId, projectId: decided.projectId, outcome: "pending", since });
+  const ids = pending
+    .filter((c) => c.id !== decided.id)
+    .filter((c) => {
+      const conflicts = c.matches.filter((m) => m.status === "conflict");
+      return conflicts.length > 0 && conflicts.every((m) => covered.has(m.ruleId));
+    })
+    .map((c) => c.id);
+  if (ids.length)
+    await db.update(checks).set({ outcome, reason }).where(and(inArray(checks.id, ids), eq(checks.outcome, "pending")));
+}
+
 /**
  * Records what the person did after a conflict. Overriding priority 8–9 needs a
  * reason; priority 10 can never be overridden; a recorded outcome is final.
@@ -229,6 +253,7 @@ export async function recordOutcome(db: Db, id: string, outcome: Outcome, reason
     .where(and(eq(checks.id, id), eq(checks.outcome, "pending")))
     .returning({ id: checks.id });
   if (!updated.length) throw new OutcomeError("This check already has a recorded outcome.", 409);
+  await settleRelated(db, check, outcome, stored);
   return { ...check, outcome, reason: stored };
 }
 

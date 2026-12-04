@@ -1,10 +1,11 @@
 import type { Check } from "@/lib/types";
 import type { Caller } from "./auth";
+import { redactSecrets } from "./checks/redact";
 import { classifyAction } from "./checks/risky";
 import { runCheck } from "./checks/run";
 import { getDb } from "./db/client";
 import { formatCheck } from "./mcp/tools";
-import { listChecks } from "./repo/checks";
+import { listChecks, recordOutcome } from "./repo/checks";
 import { logConnection } from "./repo/keys";
 
 /** Claude Code hook replies. `{}` means "carry on". */
@@ -26,26 +27,36 @@ const decide = (permissionDecision: "deny" | "ask", permissionDecisionReason: st
   hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason },
 });
 
+/** Redacts every string in a tool input, so a later cut can't split a secret. */
+function redactDeep(value: unknown): unknown {
+  if (typeof value === "string") return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(redactDeep);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactDeep(v)]));
+  return value;
+}
+
 /**
- * True when this caller recorded an override (which always has a reason at
+ * The check (if any) in which this caller recorded an override (which always has a reason at
  * priority 8+) in the last 30 minutes covering every stop-level rule. A recorded
  * "complied" doesn't lift a deny (spec: "no recorded override").
  */
-async function coveredByRecentOutcome(caller: Caller, check: Check): Promise<boolean> {
+async function coveringOverride(caller: Caller, check: Check): Promise<Check | null> {
   const needed = check.matches.filter((m) => m.status === "conflict" && m.priority >= 8).map((m) => m.ruleId);
   const recent = await listChecks(getDb(), { userId: caller.userId, projectId: caller.projectId, since: new Date(Date.now() - WINDOW_MS) });
-  return recent.some(
-    (c) =>
+  return (
+    recent.find(
+      (c) =>
       c.id !== check.id &&
       c.outcome === "overridden" &&
       Boolean(c.reason?.trim()) &&
-      needed.every((id) => c.matches.some((m) => m.ruleId === id && m.status === "conflict")),
+        needed.every((id) => c.matches.some((m) => m.ruleId === id && m.status === "conflict")),
+    ) ?? null
   );
 }
 
 /** PreToolUse: checks risky commands (push, merge, deploy, database writes) before they run. */
 export async function actionHook(caller: Caller, body: { tool_name?: unknown; tool_input?: unknown }): Promise<HookReply> {
-  const action = classifyAction(typeof body.tool_name === "string" ? body.tool_name : "", body.tool_input);
+  const action = classifyAction(typeof body.tool_name === "string" ? body.tool_name : "", redactDeep(body.tool_input));
   if (!action) return {};
   let check: Check;
   try {
@@ -64,7 +75,12 @@ export async function actionHook(caller: Caller, body: { tool_name?: unknown; to
     return decide("deny", `Blocked by rule #${rule.ruleNumber} (priority 10). This can't be overridden; ask a lead to change the rule.`);
   }
   if (check.verdict === "stop") {
-    if (await coveredByRecentOutcome(caller, check).catch(() => false)) return {};
+    const cover = await coveringOverride(caller, check).catch(() => null);
+    if (cover) {
+      // Log this action as covered by that override, so it doesn't stay pending.
+      await recordOutcome(getDb(), check.id, "overridden", `Covered by the override on check ${cover.id}: ${cover.reason}`).catch(() => {});
+      return {};
+    }
     return decide(
       "deny",
       `Recon: this runs into rule #${firmest.ruleNumber} "${firmest.ruleTitle}" (priority ${firmest.priority}): ${firmest.quote} ` +

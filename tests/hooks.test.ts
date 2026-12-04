@@ -6,7 +6,7 @@ import { setDbForTests, type Db } from "@/lib/server/db/client";
 import { checks } from "@/lib/server/db/schema";
 import { DEMO_KEYS } from "@/lib/server/db/seed-data";
 import { setLlmForTests } from "@/lib/server/llm";
-import { recordOutcome } from "@/lib/server/repo/checks";
+import { listChecks, recordOutcome } from "@/lib/server/repo/checks";
 import { createRule } from "@/lib/server/repo/rules";
 import { actionHook as actionHookLogic } from "@/lib/server/hooks";
 import { createTestDb } from "./helpers/db";
@@ -99,6 +99,33 @@ describe("action hook (PreToolUse)", () => {
     const reply = await actionHookLogic({ keyId: "k-1", userId: "u-maya", projectId: "p-gone", tool: "Claude Code" }, bash("git push origin main"));
     expect(reply).toMatchObject({ hookSpecificOutput: { permissionDecision: "ask" } });
     expect(JSON.stringify(reply)).toContain("couldn't check");
+  });
+
+  it("a push let through by a recent override is logged as covered by it, not left pending", async () => {
+    setLlmForTests(conflictsLlm(["r-friday"]));
+    const earlier = await runCheck({ ...maya, prompt: "ship my billing fix" });
+    await recordOutcome(db, earlier.id, "overridden", "Priya approved in #oncall.");
+    vi.setSystemTime(new Date("2026-12-04T10:05:00Z"));
+    expect(await (await hook(actionHook, bash("git push origin main"))).json()).toEqual({});
+    const [latest] = await listChecks(db, { userId: "u-maya", limit: 1 });
+    expect(latest.id).not.toBe(earlier.id);
+    expect(latest.outcome).toBe("overridden");
+    expect(latest.reason).toContain(earlier.id);
+    expect(latest.reason).toContain("Priya approved in #oncall.");
+  });
+
+  it("never sends or stores a secret split by the 500-character cut", async () => {
+    let seen = "";
+    setLlmForTests((async (req: { user: string }) => {
+      seen = req.user;
+      return { matches: [] };
+    }) as never);
+    const head = `psql -c "DELETE FROM sessions" ${"a".repeat(440)} postgresql://owner:`;
+    const command = `${head.slice(0, 495 - "postgresql://owner:".length)}postgresql://owner:npg_S3cretValue99@host/db`;
+    await hook(actionHook, bash(command));
+    expect(seen).not.toContain("npg_S");
+    const [latest] = await listChecks(db, { userId: "u-maya", limit: 1 });
+    expect(latest.prompt).not.toContain("npg_S");
   });
 
   it("an override older than 30 minutes doesn't count", async () => {

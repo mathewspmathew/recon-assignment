@@ -42,6 +42,19 @@ describe("checks repo", () => {
     expect(c.reason).toBeNull();
   });
 
+  it("recording an outcome settles the same person's other pending checks for the same rules", async () => {
+    const base = { createdAt: new Date().toISOString(), userId: "u-maya", userName: "Maya Chen", projectId: "p-billing", projectName: "Billing service", tool: "Claude Code" as const, verdict: "stop" as const, reply: "r", questions: [], outcome: "pending" as const, reason: null, engine: "llm" as const, latencyMs: 1 };
+    const friday = { ruleId: "r-friday", ruleNumber: 1, ruleTitle: "x", ruleVersion: 2, scope: "org" as const, projectName: null, priority: 9, status: "conflict" as const, why: "w", quote: "q" };
+    const rollback = { ...friday, ruleId: "r-rollback", ruleNumber: 2, ruleVersion: 1, priority: 6 };
+    await insertCheck(db, { ...base, id: "c-prompt-hook", prompt: "ship it", matches: [friday] });
+    await insertCheck(db, { ...base, id: "c-other-rule", prompt: "dump prod", matches: [{ ...friday, ruleId: "r-prod-data", ruleNumber: 5, ruleVersion: 1, priority: 10 }] });
+    await insertCheck(db, { ...base, id: "c-mcp", prompt: "ship it", matches: [friday, rollback] });
+    await recordOutcome(db, "c-mcp", "overridden", "Priya approved.");
+    expect((await getCheck(db, "c-prompt-hook"))!).toMatchObject({ outcome: "overridden", reason: "Priya approved." });
+    expect((await getCheck(db, "c-other-rule"))!.outcome).toBe("pending");
+    expect((await getCheck(db, "c-seed-11"))!.outcome).toBe("pending");
+  });
+
   it("getStats counts overrides this week", async () => {
     const s = await getStats(db);
     expect(s.overridesThisWeek).toBe(2);

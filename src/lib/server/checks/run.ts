@@ -15,6 +15,24 @@ import { decideVerdict, verifyMatches } from "./verify";
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /**
+ * Today's weekday in the team's timezone (RECON_TIMEZONE, e.g. "America/Los_Angeles"),
+ * not the server's clock, which is UTC on Vercel. Falls back to the server's day.
+ */
+export function currentWeekday(now = new Date()): number {
+  const tz = process.env.RECON_TIMEZONE;
+  if (tz) {
+    try {
+      const name = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long" }).format(now);
+      const day = WEEKDAYS.indexOf(name);
+      if (day >= 0) return day;
+    } catch {
+      // Unknown timezone: use the server's day.
+    }
+  }
+  return now.getDay();
+}
+
+/**
  * One check, shared by the Playground, the MCP server and the hooks.
  * The model proposes which rules apply and whether the request conflicts;
  * code verifies every claim, takes priority from the database and decides
@@ -34,7 +52,7 @@ export async function runCheck(input: RunCheckInput, deps: { llm?: Llm; db?: Db 
   const user = members.find((m) => m.id === input.userId);
   if (!user || !project) throw new Error("Unknown user or project.");
 
-  const weekday = input.weekday ?? new Date().getDay();
+  const weekday = input.weekday ?? currentWeekday();
   // Secrets never reach the model or the log.
   const request = redactSecrets(input.prompt);
   let raw: RawJudgement[];
