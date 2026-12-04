@@ -7,6 +7,8 @@ export type VerifiedMatch = MatchedRule & { quoteVerified: boolean };
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 const stripQuotes = (s: string) => s.trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+/** The prompt escapes rule text, so the model may quote it escaped. */
+const unescape = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 
 /**
  * Checks every claim the model made against the database:
@@ -23,7 +25,7 @@ export function verifyMatches(raw: RawJudgement[], rules: Rule[], projectNames: 
     const rule = byId.get(j.rule_id);
     if (!rule || seen.has(rule.id)) continue;
     seen.add(rule.id);
-    const quote = stripQuotes(j.quote ?? "").replace(/\s+/g, " ");
+    const quote = stripQuotes(unescape(j.quote ?? "")).replace(/\s+/g, " ");
     const quoteVerified = quote.length >= 3 && squash(rule.text).includes(squash(quote));
     out.push({
       ruleId: rule.id,

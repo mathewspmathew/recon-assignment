@@ -67,3 +67,12 @@ describe("decideVerdict", () => {
     expect(decideVerdict([m(10, "unclear")])).toBe("clear");
   });
 });
+
+describe("verifyMatches with escaped quotes", () => {
+  it("accepts a quote the model copied in its escaped form", () => {
+    const r = rule({ id: "r-amp", text: "Payments & invoices need <two> reviewers." });
+    const [m] = verifyMatches([{ rule_id: "r-amp", status: "conflict", why: "w", quote: "Payments &amp; invoices need &lt;two&gt; reviewers", question: "" }], [r], new Map());
+    expect(m.quoteVerified).toBe(true);
+    expect(m.quote).toBe("Payments & invoices need <two> reviewers");
+  });
+});

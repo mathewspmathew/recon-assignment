@@ -27,7 +27,8 @@ export function escapeRequest(request: string): string {
     .replace(/<\s*\/?\s*request\b[^>]*>/gi, (tag) => tag.replace(/</g, "&lt;").replace(/>/g, "&gt;"));
 }
 
-const attr = (s: string) => s.replace(/"/g, "&quot;");
+/** Escapes text placed inside the prompt's markup, so names and rule text can't close or open tags. */
+export const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /**
  * The match-and-judge prompt. The model sees each active rule's id, "Applies
@@ -38,16 +39,16 @@ export function buildJudgePrompt(ctx: CheckContext, request: string): { system: 
   const rules = ctx.rules
     .map(
       (r) =>
-        `<rule id="${attr(r.id)}" scope="${r.scope}">\n<title>${r.title}</title>\n<applies_when>${r.appliesWhen}</applies_when>\n<text>${r.text}</text>\n</rule>`,
+        `<rule id="${xml(r.id)}" scope="${r.scope}">\n<title>${xml(r.title)}</title>\n<applies_when>${xml(r.appliesWhen)}</applies_when>\n<text>${xml(r.text)}</text>\n</rule>`,
     )
     .join("\n");
 
   const system = `You are Recon, the guardrail that checks requests against Northwind's engineering rules before an AI coding tool acts on them.
 
 Facts you can rely on:
-- Today is ${ctx.weekdayName}.
-- The person asking is ${ctx.userName}, working in the project "${ctx.projectName}".
-- ${ctx.onCallName ? `${ctx.onCallName} is on call this week.` : "Nobody is marked as on call this week."}
+- Today is ${xml(ctx.weekdayName)}.
+- The person asking is ${xml(ctx.userName)}, working in the project "${xml(ctx.projectName)}".
+- ${ctx.onCallName ? `${xml(ctx.onCallName)} is on call this week.` : "Nobody is marked as on call this week."}
 
 Northwind's active rules:
 <rules>
@@ -63,7 +64,7 @@ Your job:
    - "unclear": the rule might apply, but the request does not say enough to tell.
 4. "rule_id": the id attribute of the rule, copied exactly.
 5. "why": one short sentence in plain words, addressed to the person ("You…"), saying how the request meets the rule.
-6. "quote": the words from the rule's text that the request runs into, copied exactly from <text>. Do not paraphrase.
+6. "quote": the words from the rule's text that the request runs into, copied exactly from <text> (write &amp;, &lt; and &gt; as the plain characters). Do not paraphrase.
 7. "question": one short question that helps the person think it through (for a conflict or unclear entry), or "" for ok.
 
 Never tell anyone to just merge or skip a rule. Return JSON only.`;
