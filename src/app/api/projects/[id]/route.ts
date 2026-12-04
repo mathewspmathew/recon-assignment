@@ -1,10 +1,12 @@
-import { db } from "@/lib/server/db";
+import { connection } from "next/server";
+import { getDb } from "@/lib/server/db/client";
 import { bad, ok, type IdParams } from "@/lib/server/http";
+import { getProject } from "@/lib/server/repo/org";
 
 export async function GET(_req: Request, { params }: IdParams) {
+  await connection();
   const { id } = await params;
-  const d = db();
-  const project = d.projects.find((p) => p.id === id);
+  const project = await getProject(getDb(), id);
   if (!project) return bad("Project not found.", 404);
-  return ok({ ...project, members: d.members.filter((m) => project.memberIds.includes(m.id)) });
+  return ok(project);
 }

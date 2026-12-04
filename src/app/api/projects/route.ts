@@ -1,31 +1,15 @@
 import { connection } from "next/server";
-import { db, newId, violationRows } from "@/lib/server/db";
+import { getDb } from "@/lib/server/db/client";
 import { bad, body, ok } from "@/lib/server/http";
-
-const WEEK = 7 * 86_400_000;
+import { createProject, listProjects } from "@/lib/server/repo/org";
 
 export async function GET() {
   await connection();
-  const d = db();
-  const rows = violationRows();
-  return ok(
-    d.projects.map((p) => ({
-      ...p,
-      ruleCount: d.rules.filter((r) => r.projectId === p.id).length,
-      violationsThisWeek: rows.filter((r) => r.projectName === p.name && Date.parse(r.createdAt) > Date.now() - WEEK).length,
-    })),
-  );
+  return ok(await listProjects(getDb()));
 }
 
 export async function POST(req: Request) {
   const { name, description, userId } = await body<{ name?: string; description?: string; userId?: string }>(req);
   if (!name?.trim()) return bad("Give the project a name.");
-  const project = {
-    id: newId("p"),
-    name: name.trim(),
-    description: description?.trim() ?? "",
-    memberIds: userId ? [userId] : [],
-  };
-  db().projects.push(project);
-  return ok(project, 201);
+  return ok(await createProject(getDb(), { name, description, userId }), 201);
 }

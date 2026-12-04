@@ -1,11 +1,11 @@
 import { connection } from "next/server";
-import { db } from "@/lib/server/db";
+import { getDb } from "@/lib/server/db/client";
 import { ok } from "@/lib/server/http";
+import { listConnections } from "@/lib/server/repo/keys";
 
-/** Recent MCP calls, newest first. The MCP route appends to this in the backend phase. */
+/** Recent MCP calls, newest first. */
 export async function GET(req: Request) {
   await connection();
   const keyId = new URL(req.url).searchParams.get("keyId");
-  const list = db().connections.filter((c) => !keyId || c.keyId === keyId);
-  return ok([...list].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20));
+  return ok(await listConnections(getDb(), keyId ?? undefined));
 }

@@ -1,7 +1,8 @@
 import { connection } from "next/server";
-import { db, deriveHint, newId, withStats } from "@/lib/server/db";
+import { getDb } from "@/lib/server/db/client";
 import { bad, body, ok } from "@/lib/server/http";
-import type { Rule, RuleSource, Scope } from "@/lib/types";
+import { createRule, listRules } from "@/lib/server/repo/rules";
+import type { RuleSource, Scope } from "@/lib/types";
 
 /**
  * GET /api/rules?scope=org
@@ -10,23 +11,16 @@ import type { Rule, RuleSource, Scope } from "@/lib/types";
  */
 export async function GET(req: Request) {
   await connection();
-  const url = new URL(req.url);
-  const scope = url.searchParams.get("scope") as Scope | null;
-  const projectId = url.searchParams.get("projectId");
-  const topicId = url.searchParams.get("topicId");
-  const includeOrg = url.searchParams.get("includeOrg") === "1";
-
-  const rules = db()
-    .rules.filter((r) => {
-      if (topicId && r.topicId !== topicId) return false;
-      if (scope === "org") return r.scope === "org";
-      if (scope === "project") return r.scope === "project" && (!projectId || r.projectId === projectId);
-      if (projectId) return r.projectId === projectId || (includeOrg && r.scope === "org");
-      return true;
-    })
-    .sort((a, b) => b.priority - a.priority || a.number - b.number)
-    .map(withStats);
-  return ok(rules);
+  const p = new URL(req.url).searchParams;
+  const scope = p.get("scope");
+  return ok(
+    await listRules(getDb(), {
+      scope: scope === "org" || scope === "project" ? scope : undefined,
+      projectId: p.get("projectId") ?? undefined,
+      topicId: p.get("topicId") ?? undefined,
+      includeOrg: p.get("includeOrg") === "1",
+    }),
+  );
 }
 
 type NewRule = {
@@ -47,34 +41,16 @@ export async function POST(req: Request) {
   if (!input.topicId) return bad("Pick a topic.");
   const scope: Scope = input.scope === "project" ? "project" : "org";
   if (scope === "project" && !input.projectId) return bad("Pick the project this rule belongs to.");
-
-  const d = db();
-  const text = input.text.trim();
-  const title = input.title?.trim() || text.split(/[.!?]/)[0].slice(0, 80);
-  const appliesWhen = input.appliesWhen?.trim() || "";
-  const priority = Math.min(10, Math.max(1, Math.round(input.priority ?? 5)));
-  const now = new Date().toISOString();
-  const source: RuleSource = input.source === "ai" ? "ai" : "as-written";
-  const rule: Rule = {
-    id: newId("r"),
-    number: d.nextRuleNumber++,
+  const rule = await createRule(getDb(), {
     scope,
     projectId: scope === "project" ? input.projectId! : null,
     topicId: input.topicId,
-    title,
-    text,
-    appliesWhen,
-    priority,
-    active: true,
-    source,
-    version: 1,
-    versions: [
-      { version: 1, title, text, appliesWhen, priority, source, editedBy: input.createdBy ?? "Unknown", editedAt: now, note: "Created." },
-    ],
+    title: input.title ?? "",
+    text: input.text,
+    appliesWhen: input.appliesWhen ?? "",
+    priority: input.priority ?? 5,
+    source: input.source === "ai" ? "ai" : "as-written",
     createdBy: input.createdBy ?? "Unknown",
-    updatedAt: now,
-  };
-  d.rules.push(rule);
-  d.hints[rule.id] = deriveHint(rule);
-  return ok(withStats(rule), 201);
+  });
+  return ok(rule, 201);
 }

@@ -175,3 +175,13 @@ export type ProjectSummary = Project & { ruleCount: number; violationsThisWeek: 
 
 /** Filters for the violations log. `user` is a member id. */
 export type ViolationQuery = { scope?: Scope | ""; projectId?: string; user?: string; outcome?: Outcome | ""; minPriority?: number; ruleId?: string };
+
+/** Input to a check, from the Playground, MCP or hooks. */
+export interface RunCheckInput {
+  userId: string;
+  projectId: string;
+  prompt: string;
+  tool: Tool;
+  /** 0 = Sunday … 5 = Friday. Defaults to today. */
+  weekday?: number;
+}

@@ -1,5 +1,6 @@
 import type { RuleDraft, Scope } from "@/lib/types";
-import { db } from "./db";
+import { getDb, type Db } from "./db/client";
+import { rules } from "./db/schema";
 
 /**
  * Preview drafter for "Apply with AI". It tidies the text and proposes an
@@ -21,7 +22,10 @@ function sentence(s: string) {
   return /[.!?]$/.test(cap) ? cap : `${cap}.`;
 }
 
-export function draftRule(input: { raw: string; topicId: string; scope: Scope; projectId: string | null }): RuleDraft {
+export async function draftRule(
+  input: { raw: string; topicId: string; scope: Scope; projectId: string | null },
+  db: Db = getDb(),
+): Promise<RuleDraft> {
   const raw = input.raw.trim();
   const text = sentence(
     raw
@@ -48,7 +52,8 @@ export function draftRule(input: { raw: string; topicId: string; scope: Scope; p
     warnings.push("Add the reason. People follow a rule more readily when they know why it exists.");
 
   const words = new Set(raw.toLowerCase().split(/\W+/).filter((w) => w.length > 4));
-  for (const r of db().rules) {
+  const existing = await db.select({ number: rules.number, title: rules.title, scope: rules.scope, projectId: rules.projectId }).from(rules);
+  for (const r of existing.sort((a, b) => a.number - b.number)) {
     if (r.scope === "project" && input.scope === "project" && r.projectId !== input.projectId) continue;
     const overlap = r.title.toLowerCase().split(/\W+/).filter((w) => w.length > 4 && words.has(w));
     if (overlap.length >= 2) warnings.push(`Overlaps with rule #${r.number}, "${r.title}". Check they don't contradict each other.`);
