@@ -8,6 +8,7 @@ import { getProject, listMembers, onCallMember } from "../repo/org";
 import { activeRulesFor } from "../repo/rules";
 import { keywordJudgements } from "./keyword";
 import { buildJudgePrompt, JudgementSchema, type RawJudgement } from "./prompt";
+import { redactSecrets } from "./redact";
 import { composeReply, pickQuestions } from "./reply";
 import { decideVerdict, verifyMatches } from "./verify";
 
@@ -34,19 +35,21 @@ export async function runCheck(input: RunCheckInput, deps: { llm?: Llm; db?: Db 
   if (!user || !project) throw new Error("Unknown user or project.");
 
   const weekday = input.weekday ?? new Date().getDay();
+  // Secrets never reach the model or the log.
+  const request = redactSecrets(input.prompt);
   let raw: RawJudgement[];
   let engine: Engine = "llm";
   try {
     if (llm === openRouterLlm && !llmConfigured()) throw new Error("OPENROUTER_API_KEY is not set.");
     const { system, user: userMsg } = buildJudgePrompt(
       { userName: user.name, projectName: project.name, weekdayName: WEEKDAYS[weekday] ?? "Friday", onCallName: onCall?.name ?? null, rules },
-      input.prompt,
+      request,
     );
     raw = (await llm({ name: "recon_judgement", system, user: userMsg, schema: JudgementSchema })).matches;
   } catch (e) {
     // Never log the request itself: it may contain secrets.
     console.warn(`[recon] model unavailable, using keyword fallback: ${e instanceof Error ? e.message : "unknown error"}`);
-    raw = keywordJudgements(rules, input.prompt, weekday);
+    raw = keywordJudgements(rules, request, weekday);
     engine = "keywords";
   }
 
@@ -60,7 +63,7 @@ export async function runCheck(input: RunCheckInput, deps: { llm?: Llm; db?: Db 
     projectId: project.id,
     projectName: project.name,
     tool: input.tool,
-    prompt: input.prompt,
+    prompt: request,
     matches: matches.map(({ quoteVerified: _q, ...m }) => (void _q, m)),
     verdict,
     reply: composeReply(matches, verdict),

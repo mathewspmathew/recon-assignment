@@ -80,6 +80,18 @@ describe("runCheck", () => {
     expect((await engineOf(check.id)).engine).toBe("keywords");
   });
 
+  it("never sends or stores secrets from the request", async () => {
+    let seen = "";
+    const llm = (async (req: { user: string }) => {
+      seen = req.user;
+      return { matches: [] };
+    }) as Llm;
+    const check = await runCheck({ ...maya, prompt: "Debug with postgresql://admin:hunter2pass@db.example.com/app" }, { llm, db });
+    expect(seen).not.toContain("hunter2pass");
+    expect(check.prompt).not.toContain("hunter2pass");
+    expect((await listChecks(db, { userId: "u-maya" }))[0].prompt).toBe("Debug with postgresql://[redacted]@db.example.com/app");
+  });
+
   it("rejects an unknown user or project", async () => {
     await expect(runCheck({ ...maya, userId: "u-nobody" }, { llm: (async () => ({ matches: [] })) as Llm, db })).rejects.toThrow("Unknown user or project.");
   });
