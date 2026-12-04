@@ -50,7 +50,7 @@ describe("classifyAction", () => {
   });
 
   it("stays fast on long adversarial commands", () => {
-    for (const command of ["vercel ".repeat(20_000), `git ${"-c ".repeat(40_000)}`, "git ".repeat(40_000), 'x="'.repeat(30_000)]) {
+    for (const command of ["vercel ".repeat(20_000), `git ${"-c ".repeat(40_000)}`, "git ".repeat(40_000), 'x="'.repeat(30_000), "vercel env ".repeat(20_000), "git -C ".repeat(20_000)]) {
       const t = performance.now();
       classifyAction("Bash", { command });
       expect(performance.now() - t, command.slice(0, 10)).toBeLessThan(300);
@@ -69,5 +69,12 @@ describe("classifyAction", () => {
     expect(bash("npx vercel --yes")?.kind).toBe("deploy");
     expect(bash("vercel env ls")).toBeNull();
     expect(bash("vercel whoami && npm test")).toBeNull();
+  });
+
+  it("treats state-changing and disguised vercel commands as deploys", () => {
+    for (const c of ["npx vercel@latest --prod", "vercel.cmd deploy", "vercel promote dpl_123", "vercel rollback", "vercel redeploy dpl_1", "vercel alias set a b", "vercel rm my-app", "vercel --scope deploy-team --prod", "vercel --cwd apps/web"])
+      expect(bash(c)?.kind, c).toBe("deploy");
+    expect(bash("vercel --scope team env ls")).toBeNull();
+    expect(bash("vercel logs my-app.vercel.app")).toBeNull();
   });
 });

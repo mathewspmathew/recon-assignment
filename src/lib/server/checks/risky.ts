@@ -14,8 +14,13 @@ const HIDDEN_SQL = /\s(-f|--file)[\s=]|<|\|\s*(psql|mysql|sqlite3)\b/i;
 const DEPLOY = /\b(npm|pnpm|yarn)\s+run\s+deploy\b|\bfly\s+deploy\b|\bkubectl\s+apply\b|\bterraform\s+apply\b/i;
 /** Fallback for git push/merge the tokenizer can't see (substitutions, quoting): fail toward checking. */
 const GIT_FALLBACK = /\bgit\b[^\n;&|]{0,200}?\b(push|merge)(?![-\w])/i;
-/** vercel subcommands that don't deploy. */
-const VERCEL_READ_ONLY = new Set(["env", "ls", "list", "logs", "inspect", "whoami", "login", "logout", "link", "pull", "dev", "help", "domains", "dns", "certs", "teams", "switch", "project", "projects", "alias", "secrets", "integration", "git", "build", "init", "rollback", "promote", "bisect", "redeploy", "remove", "rm", "--version", "-v", "--help", "-h"]);
+/** vercel subcommands that neither deploy nor change what is live. */
+const VERCEL_READ_ONLY = new Set(["env", "ls", "list", "logs", "inspect", "whoami", "login", "logout", "link", "pull", "dev", "help", "domains", "dns", "certs", "teams", "switch", "project", "projects", "integration", "git", "build", "init", "bisect", "--version", "-v", "--help", "-h"]);
+/** vercel options whose value is a separate token. */
+const VERCEL_OPTS_WITH_VALUE = new Set(["--scope", "-S", "--cwd", "--token", "-t", "--team", "-T", "--local-config", "-A", "--global-config", "-Q", "--target", "--env", "-e", "--build-env", "-b", "--meta", "-m", "--regions"]);
+const VERCEL_BIN = /(^|\/)vercel(@\S*)?(\.cmd|\.exe)?$/i;
+/** Fallback for vercel deploys the tokenizer can't see: fail toward checking. */
+const VERCEL_FALLBACK = /\bvercel\b[^\n;&|]{0,200}?(\bdeploy\b|--prod\b)/i;
 const GH_MERGE = /\bgh\s+pr\s+merge\b/i;
 const DB_MCP_TOOL = /^mcp__.*(postgres|mysql|sql|supabase|neon|database|db)/i;
 /** git global options that take a separate value. */
@@ -33,21 +38,25 @@ const joinLines = (command: string) => command.replace(/\\\r?\n/g, " ");
 
 const clean = (t: string) => t.replace(/^[`'"\\$(]+|[`'"\\)]+$/g, "");
 
-/** A vercel invocation that deploys: `vercel`, `vercel deploy`, or anything with --prod. */
+/** A vercel invocation that deploys or changes what is live: anything but a read-only subcommand. */
 function vercelDeploy(command: string): number | null {
   const tokens = [...command.matchAll(/[^\s;&|()]+|[;&|()\n]/g)];
   for (let i = 0; i < tokens.length; i++) {
-    if (!/(^|\/)vercel$/.test(clean(tokens[i][0]))) continue;
+    if (!VERCEL_BIN.test(clean(tokens[i][0]))) continue;
     let sub: string | null = null;
     let prod = false;
-    for (let j = i + 1; j < tokens.length && !/^[;&|()\n]$/.test(tokens[j][0]); j++) {
+    let j = i + 1;
+    for (; j < tokens.length && !/^[;&|()\n]$/.test(tokens[j][0]); j++) {
       const t = clean(tokens[j][0]);
-      if (t === "--prod" || t.startsWith("--prod=") || t === "--target=production") prod = true;
+      if (t === "--prod" || t.startsWith("--prod=") || t === "--target=production" || t === "deploy") prod = true;
+      else if (VERCEL_OPTS_WITH_VALUE.has(t)) j++;
       else if (sub === null && !t.startsWith("-")) sub = t;
     }
-    if (prod || sub === null || sub === "deploy" || !VERCEL_READ_ONLY.has(sub)) return tokens[i].index ?? 0;
+    if (prod || sub === null || !VERCEL_READ_ONLY.has(sub)) return tokens[i].index ?? 0;
+    // This segment is done; don't rescan it from a later token (keeps this linear).
+    i = j;
   }
-  return null;
+  return VERCEL_FALLBACK.test(command) ? Math.max(0, command.search(VERCEL_FALLBACK)) : null;
 }
 
 /** Finds `git [global options] push|merge` in any segment of a shell command. */
@@ -64,6 +73,8 @@ function gitSubcommand(command: string): { sub: "push" | "merge"; index: number 
     }
     const sub = tokens[j] ? clean(tokens[j][0]) : undefined;
     if (sub === "push" || sub === "merge") return { sub, index: tokens[j].index ?? 0 };
+    // Options already scanned are not git commands; continue after them (keeps this linear).
+    i = Math.max(i, j - 1);
   }
   return null;
 }

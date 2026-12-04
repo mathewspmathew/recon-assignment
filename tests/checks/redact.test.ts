@@ -59,6 +59,10 @@ describe("redactSecrets", () => {
     expect(redactSecrets(`api_key='${"z".repeat(1500)}'`)).not.toContain("zzzz");
   });
 
+  it("a harmless pair with an unclosed quote can't hide a secret later on the line", () => {
+    expect(redactSecrets('note="it said PASSWORD=hunter2hunter2 here')).toBe('note="it said PASSWORD=[redacted] here');
+  });
+
   it("redacts before cutting long input, including a private key with no end marker", () => {
     const text = `${"a ".repeat(9_000)}-----BEGIN PRIVATE KEY-----\n${"M".repeat(5000)}`;
     const out = redactSecrets(text);

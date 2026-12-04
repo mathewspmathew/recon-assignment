@@ -20,23 +20,39 @@ const PATTERNS: [RegExp, string | ((...m: string[]) => string)][] = [
   [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "xox-[redacted]"],
   [/\bAKIA[0-9A-Z]{16}\b/g, "[redacted]"],
   [/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{16,}/g, "$1 [redacted]"],
-  // NAME=value, NAME: value, "name": "value". Matches whole identifiers only (the
-  // lookbehind stops a start in mid-word), then checks the name separately.
-  // Quoted values are taken whole, escaped quotes included (up to 1000 chars,
-  // which keeps this linear); an unclosed or longer one is redacted to the end of the line;
-  // bare values stop at whitespace or & ; , so one pair can't swallow the next.
-  [
-    /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_-]*)(["']?\s*[=:]\s*)(?!\[redacted)("(?:[^"\\\n]|\\.){0,1000}"|'(?:[^'\\\n]|\\.){0,1000}'|["'][^\n]*|[^\s"'&;,]+)/g,
-    (m: string, name: string, sep: string, value: string) => {
-      if (!SECRET_NAME.test(name)) return m;
-      const q = value[0] === '"' || value[0] === "'" ? value[0] : "";
-      return `${name}${sep}${q}[redacted]${q}`;
-    },
-  ],
 ];
+
+/**
+ * NAME=value, NAME: value, "name": "value". Finds whole identifiers followed by
+ * a separator (the lookbehind stops a start in mid-word, keeping this linear),
+ * and only for a secret-looking name takes the value: a quoted one whole (escaped
+ * quotes included), an unclosed one to the end of the line, a bare one up to
+ * whitespace or & ; ,. A harmless name never consumes its value, so it can't
+ * hide a secret that follows it.
+ */
+const NAME_SEP = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_-]*)(["']?\s*[=:]\s*)/g;
+const VALUE = /(?!\[redacted)("(?:[^"\\\n]|\\.){0,1000}"|'(?:[^'\\\n]|\\.){0,1000}'|["'][^\n]*|[^\s"'&;,]+)/y;
+
+function redactNamedValues(text: string): string {
+  let out = "";
+  let last = 0;
+  NAME_SEP.lastIndex = 0;
+  for (let m = NAME_SEP.exec(text); m; m = NAME_SEP.exec(text)) {
+    if (!SECRET_NAME.test(m[1])) continue;
+    const start = m.index + m[0].length;
+    VALUE.lastIndex = start;
+    const v = VALUE.exec(text);
+    if (!v) continue;
+    const q = v[1][0] === '"' || v[1][0] === "'" ? v[1][0] : "";
+    out += `${text.slice(last, start)}${q}[redacted]${q}`;
+    last = start + v[1].length;
+    NAME_SEP.lastIndex = last;
+  }
+  return out + text.slice(last);
+}
 
 export function redactSecrets(text: string): string {
   let out = text;
   for (const [pattern, replacement] of PATTERNS) out = out.replace(pattern, replacement as string);
-  return out.slice(0, MAX_REQUEST_INPUT);
+  return redactNamedValues(out).slice(0, MAX_REQUEST_INPUT);
 }
