@@ -32,6 +32,16 @@ describe("checks repo", () => {
     expect(c.reason).toBe("Hotfix for INC-300.");
   });
 
+  it("a recorded outcome can't be changed afterwards", async () => {
+    await recordOutcome(db, "c-seed-11", "complied");
+    await expect(recordOutcome(db, "c-seed-11", "overridden", "Changed my mind.")).rejects.toThrow(
+      new OutcomeError("This check already has a recorded outcome.", 409),
+    );
+    const c = (await getCheck(db, "c-seed-11"))!;
+    expect(c.outcome).toBe("complied");
+    expect(c.reason).toBeNull();
+  });
+
   it("getStats counts overrides this week", async () => {
     const s = await getStats(db);
     expect(s.overridesThisWeek).toBe(2);

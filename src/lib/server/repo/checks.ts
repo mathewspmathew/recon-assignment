@@ -210,7 +210,7 @@ export async function listViolations(db: Db, q: ViolationQuery = {}): Promise<Vi
 
 /**
  * Records what the person did after a conflict. Overriding priority 8–9 needs a
- * reason; priority 10 can never be overridden.
+ * reason; priority 10 can never be overridden; a recorded outcome is final.
  */
 export async function recordOutcome(db: Db, id: string, outcome: Outcome, reason?: string | null): Promise<Check> {
   if (outcome !== "complied" && outcome !== "overridden") throw new OutcomeError("Outcome must be complied or overridden.");
@@ -222,7 +222,13 @@ export async function recordOutcome(db: Db, id: string, outcome: Outcome, reason
   if (outcome === "overridden" && top >= 8 && !why)
     throw new OutcomeError("This rule is priority 8 or higher, so overriding it needs a reason.");
   const stored = outcome === "overridden" ? why || null : null;
-  await db.update(checks).set({ outcome, reason: stored }).where(eq(checks.id, id));
+  // Only a pending check takes an outcome, so a logged override can't be rewritten later.
+  const updated = await db
+    .update(checks)
+    .set({ outcome, reason: stored })
+    .where(and(eq(checks.id, id), eq(checks.outcome, "pending")))
+    .returning({ id: checks.id });
+  if (!updated.length) throw new OutcomeError("This check already has a recorded outcome.", 409);
   return { ...check, outcome, reason: stored };
 }
 
