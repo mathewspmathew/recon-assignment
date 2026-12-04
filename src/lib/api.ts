@@ -20,15 +20,17 @@ import type {
   ViolationQuery,
   ViolationRow,
 } from "./types";
+import { useSession } from "./stores";
 
 export type { ProjectSummary, SaveRuleInput, ViolationQuery };
 
 export class ApiError extends Error {}
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const passcode = useSession.getState().passcode;
   const res = await fetch(url, {
     ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "content-type": "application/json", ...(passcode ? { "x-recon-passcode": passcode } : {}), ...(init?.headers ?? {}) },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError((data as { error?: string }).error ?? `Request failed (${res.status}).`);
@@ -65,6 +67,10 @@ export const keys = {
 
 export const useMembers = () => useQuery({ queryKey: keys.members, queryFn: () => request<Member[]>("/api/members") });
 export const useTopics = () => useQuery({ queryKey: keys.topics, queryFn: () => request<Topic[]>("/api/topics") });
+export const usePasscodeInfo = () =>
+  useQuery({ queryKey: ["passcode"], queryFn: () => request<{ required: boolean }>("/api/passcode"), staleTime: Infinity });
+export const checkPasscode = (passcode: string) => post<{ ok: true }>("/api/passcode", { passcode });
+
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: () => request<Settings>("/api/settings") });
 export const useStats = () => useQuery({ queryKey: keys.stats, queryFn: () => request<Stats>("/api/stats") });
 

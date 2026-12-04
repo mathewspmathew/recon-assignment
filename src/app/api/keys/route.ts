@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { getDb } from "@/lib/server/db/client";
+import { requirePasscode } from "@/lib/server/passcode";
 import { bad, body, ok } from "@/lib/server/http";
 import { createApiKey, listApiKeys } from "@/lib/server/repo/keys";
 import { listMembers, projectExists } from "@/lib/server/repo/org";
@@ -12,6 +13,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const denied = requirePasscode(req);
+  if (denied) return denied;
   const { projectId, userId, label } = await body<{ projectId?: string; userId?: string; label?: string }>(req);
   const db = getDb();
   if (!projectId || !(await projectExists(db, projectId))) return bad("Pick a project for this key.");

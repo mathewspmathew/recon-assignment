@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { LogoMark } from "@/components/logo";
 import { Input } from "@/components/motion/input";
 import { Btn } from "@/components/recon/ui";
-import { useLogin, useMembers } from "@/lib/api";
+import { checkPasscode, useLogin, useMembers, usePasscodeInfo } from "@/lib/api";
 import { useSession } from "@/lib/stores";
 import type { Member, Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -17,20 +17,42 @@ export function LoginForm() {
   const router = useRouter();
   const next = useSearchParams().get("next") || "/app";
   const signIn = useSession((s) => s.signIn);
+  const savedPasscode = useSession((s) => s.passcode);
+  const setPasscode = useSession((s) => s.setPasscode);
   const members = useMembers();
   const login = useLogin();
+  const passcodeInfo = usePasscodeInfo();
+  const needsPasscode = Boolean(passcodeInfo.data?.required) && !savedPasscode;
+  const [passcode, setPasscodeInput] = useState("");
+  const [passcodeError, setPasscodeError] = useState<string | null>(null);
+
+  /** On the public demo, check the passcode once before signing in. */
+  const unlock = async () => {
+    if (!needsPasscode) return true;
+    try {
+      await checkPasscode(passcode);
+      setPasscode(passcode);
+      setPasscodeError(null);
+      return true;
+    } catch (e) {
+      setPasscodeError(e instanceof Error ? e.message : "That passcode isn't right.");
+      return false;
+    }
+  };
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("lead");
 
-  const go = (m: Member) => {
+  const go = async (m: Member) => {
+    if (!(await unlock())) return;
     signIn(m);
     router.push(next.startsWith("/app") ? next : "/app");
   };
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!(await unlock())) return;
     login.mutate({ name, email, role }, { onSuccess: go });
   };
 
@@ -56,6 +78,13 @@ export function LoginForm() {
         </div>
 
         <div className="rounded-2xl border border-border bg-card p-6 shadow-[0_12px_40px_-20px_rgba(14,74,54,0.25)]">
+          {needsPasscode && (
+            <div className="mb-6">
+              <Input label="Demo passcode" type="password" value={passcode} onChange={setPasscodeInput} autoComplete="off" />
+              <p className="mt-1.5 text-xs text-muted-foreground">This public demo is protected. Ask whoever shared it for the passcode.</p>
+              {passcodeError && <p className="mt-1.5 text-sm text-stop">{passcodeError}</p>}
+            </div>
+          )}
           <p className="mb-3 text-sm text-foreground">Continue as</p>
           <ul className="flex flex-col gap-2">
             {members.isLoading &&

@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { getDb } from "@/lib/server/db/client";
+import { requirePasscode } from "@/lib/server/passcode";
 import { bad, body, ok, type IdParams } from "@/lib/server/http";
 import { getRule, updateRule, type RulePatch } from "@/lib/server/repo/rules";
 
@@ -13,6 +14,8 @@ export async function GET(_req: Request, { params }: IdParams) {
 
 /** Content changes create a new version; switching a rule on or off does not. */
 export async function PATCH(req: Request, { params }: IdParams) {
+  const denied = requirePasscode(req);
+  if (denied) return denied;
   const { id } = await params;
   const patch = await body<RulePatch>(req);
   try {

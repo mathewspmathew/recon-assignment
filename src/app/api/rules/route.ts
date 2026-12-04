@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { getDb } from "@/lib/server/db/client";
+import { requirePasscode } from "@/lib/server/passcode";
 import { bad, body, ok } from "@/lib/server/http";
 import { createRule, listRules } from "@/lib/server/repo/rules";
 import type { RuleSource, Scope } from "@/lib/types";
@@ -36,6 +37,8 @@ type NewRule = {
 };
 
 export async function POST(req: Request) {
+  const denied = requirePasscode(req);
+  if (denied) return denied;
   const input = await body<NewRule>(req);
   if (!input.text?.trim()) return bad("Write the rule first.");
   if (!input.topicId) return bad("Pick a topic.");
