@@ -77,4 +77,10 @@ describe("classifyAction", () => {
     expect(bash("vercel --scope team env ls")).toBeNull();
     expect(bash("vercel logs my-app.vercel.app")).toBeNull();
   });
+
+  it("an option value never swallows a separator, so the next command is still checked", () => {
+    expect(bash("vercel whoami --scope ; vercel promote dpl_1")?.kind).toBe("deploy");
+    expect(bash("vercel env ls --token\nvercel rollback")?.kind).toBe("deploy");
+    expect(bash("git -C ; git push")?.kind).toBe("push");
+  });
 });

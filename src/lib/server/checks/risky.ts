@@ -36,6 +36,9 @@ function around(command: string, index: number): string {
 /** Joins backslash-newline continuations so a split command reads as one line. */
 const joinLines = (command: string) => command.replace(/\\\r?\n/g, " ");
 
+const SEPARATOR = /^[;&|()\n]$/;
+const isSep = (tok: RegExpMatchArray | undefined) => Boolean(tok && SEPARATOR.test(tok[0]));
+
 const clean = (t: string) => t.replace(/^[`'"\\$(]+|[`'"\\)]+$/g, "");
 
 /** A vercel invocation that deploys or changes what is live: anything but a read-only subcommand. */
@@ -46,15 +49,16 @@ function vercelDeploy(command: string): number | null {
     let sub: string | null = null;
     let prod = false;
     let j = i + 1;
-    for (; j < tokens.length && !/^[;&|()\n]$/.test(tokens[j][0]); j++) {
+    for (; j < tokens.length && !isSep(tokens[j]); j++) {
       const t = clean(tokens[j][0]);
       if (t === "--prod" || t.startsWith("--prod=") || t === "--target=production" || t === "deploy") prod = true;
-      else if (VERCEL_OPTS_WITH_VALUE.has(t)) j++;
+      // An option's value never crosses into the next command.
+      else if (VERCEL_OPTS_WITH_VALUE.has(t)) j += isSep(tokens[j + 1]) ? 0 : 1;
       else if (sub === null && !t.startsWith("-")) sub = t;
     }
     if (prod || sub === null || !VERCEL_READ_ONLY.has(sub)) return tokens[i].index ?? 0;
-    // This segment is done; don't rescan it from a later token (keeps this linear).
-    i = j;
+    // This segment is done; resume at its separator, not inside it (keeps this linear).
+    i = j - 1;
   }
   return VERCEL_FALLBACK.test(command) ? Math.max(0, command.search(VERCEL_FALLBACK)) : null;
 }
@@ -66,10 +70,10 @@ function gitSubcommand(command: string): { sub: "push" | "merge"; index: number 
     const word = clean(tokens[i][0]);
     if (!/(^|\/)git$/.test(word)) continue;
     let j = i + 1;
-    while (j < tokens.length) {
+    while (j < tokens.length && !isSep(tokens[j])) {
       const t = clean(tokens[j][0]);
       if (!t.startsWith("-")) break;
-      j += GIT_OPTS_WITH_VALUE.has(t) ? 2 : 1;
+      j += GIT_OPTS_WITH_VALUE.has(t) && !isSep(tokens[j + 1]) ? 2 : 1;
     }
     const sub = tokens[j] ? clean(tokens[j][0]) : undefined;
     if (sub === "push" || sub === "merge") return { sub, index: tokens[j].index ?? 0 };
