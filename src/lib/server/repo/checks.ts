@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, type SQL } from "drizzle-orm";
 import type { Check, MatchedRule, Outcome, Stats, ViolationQuery, ViolationRow } from "@/lib/types";
 import type { Db } from "../db/client";
 import { iso } from "../db/ids";
@@ -17,7 +17,15 @@ export class OutcomeError extends Error {
 
 export type StoredMatch = MatchedRule & { quoteVerified?: boolean };
 export type NewCheck = Omit<Check, "matches"> & { matches: StoredMatch[]; engine: Engine; latencyMs: number };
-export type CheckQuery = { projectId?: string; userId?: string; outcome?: Outcome; since?: Date; limit?: number };
+export type CheckQuery = {
+  projectId?: string;
+  userId?: string;
+  outcome?: Outcome;
+  since?: Date;
+  limit?: number;
+  /** Leave out checks a hook settled as covered by an earlier decision. */
+  excludeCovered?: boolean;
+};
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -113,6 +121,7 @@ function checkConds(q: CheckQuery & { id?: string }): SQL | undefined {
   if (q.userId) conds.push(eq(checks.userId, q.userId));
   if (q.outcome) conds.push(eq(checks.outcome, q.outcome));
   if (q.since) conds.push(gte(checks.createdAt, q.since));
+  if (q.excludeCovered) conds.push(isNull(checks.coveredBy));
   return conds.length ? and(...conds) : undefined;
 }
 
@@ -236,7 +245,13 @@ async function settleRelated(db: Db, decided: Check, outcome: Outcome, reason: s
  * Records what the person did after a conflict. Overriding priority 8–9 needs a
  * reason; priority 10 can never be overridden; a recorded outcome is final.
  */
-export async function recordOutcome(db: Db, id: string, outcome: Outcome, reason?: string | null): Promise<Check> {
+export async function recordOutcome(
+  db: Db,
+  id: string,
+  outcome: Outcome,
+  reason?: string | null,
+  opts: { coveredBy?: string } = {},
+): Promise<Check> {
   if (outcome !== "complied" && outcome !== "overridden") throw new OutcomeError("Outcome must be complied or overridden.");
   const check = await getCheck(db, id);
   if (!check) throw new OutcomeError("Check not found.", 404);
@@ -249,7 +264,7 @@ export async function recordOutcome(db: Db, id: string, outcome: Outcome, reason
   // Only a pending check takes an outcome, so a logged override can't be rewritten later.
   const updated = await db
     .update(checks)
-    .set({ outcome, reason: stored })
+    .set({ outcome, reason: stored, coveredBy: opts.coveredBy ?? null })
     .where(and(eq(checks.id, id), eq(checks.outcome, "pending")))
     .returning({ id: checks.id });
   if (!updated.length) throw new OutcomeError("This check already has a recorded outcome.", 409);

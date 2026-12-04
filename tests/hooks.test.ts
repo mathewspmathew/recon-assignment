@@ -86,12 +86,33 @@ describe("action hook (PreToolUse)", () => {
     expect(body).toEqual({});
   });
 
-  it("a recorded 'complied' doesn't lift the deny: only an override with a reason does", async () => {
+  it("a recorded 'complied' lifts the deny too (user decision)", async () => {
     setLlmForTests(conflictsLlm(["r-friday"]));
     const earlier = await runCheck({ ...maya, prompt: "ship my billing fix" });
     await recordOutcome(db, earlier.id, "complied");
+    vi.setSystemTime(new Date("2026-12-04T10:05:00Z"));
+    expect(await (await hook(actionHook, bash("git push origin main"))).json()).toEqual({});
+    const [latest] = await listChecks(db, { userId: "u-maya", limit: 1 });
+    expect(latest.outcome).toBe("complied");
+  });
+
+  it("a hook-recorded 'covered' outcome doesn't extend the 30-minute window", async () => {
+    setLlmForTests(conflictsLlm(["r-friday"]));
+    const earlier = await runCheck({ ...maya, prompt: "ship my billing fix" });
+    await recordOutcome(db, earlier.id, "overridden", "Priya approved in #oncall.");
+    vi.setSystemTime(new Date("2026-12-04T10:20:00Z"));
+    expect(await (await hook(actionHook, bash("git push origin main"))).json()).toEqual({});
+    vi.setSystemTime(new Date("2026-12-04T10:40:00Z"));
     const body = await (await hook(actionHook, bash("git push origin main"))).json();
     expect(body.hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+
+  it("classifies the raw command: redaction can't hide a git push", async () => {
+    setLlmForTests(conflictsLlm(["r-friday"]));
+    const hidden = await (await hook(actionHook, bash('export PASSWORD="x; git push origin main'))).json();
+    expect(hidden.hookSpecificOutput.permissionDecision).toBe("deny");
+    const late = await (await hook(actionHook, bash(`echo ${"a".repeat(21_000)} && git push origin main`))).json();
+    expect(late.hookSpecificOutput.permissionDecision).toBe("deny");
   });
 
   it("asks the user instead of failing open when the check itself fails", async () => {
@@ -178,8 +199,18 @@ describe("action hook (PreToolUse)", () => {
     expect(body.hookSpecificOutput.permissionDecisionReason).toContain("rule #9");
   });
 
+  it("a risky action with no or a bad key asks the user instead of failing open (user decision)", async () => {
+    for (const key of [null, "rk_live_bil_unknownkey0000000000"]) {
+      const res = await hook(actionHook, bash("git push origin main"), key);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.hookSpecificOutput.permissionDecision).toBe("ask");
+      expect(body.hookSpecificOutput.permissionDecisionReason).toContain("Recon key");
+    }
+    expect(await (await hook(actionHook, bash("npm test"), null)).json()).toEqual({});
+  });
+
   it("401 without key", async () => {
-    expect((await hook(actionHook, bash("git push"), null)).status).toBe(401);
     expect((await hook(promptHook, { prompt: "hi" }, null)).status).toBe(401);
     expect((await hook(promptHook, { prompt: "hi" }, "rk_live_bil_unknownkey0000000000")).status).toBe(401);
   });

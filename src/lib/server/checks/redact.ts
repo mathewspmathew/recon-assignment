@@ -55,8 +55,9 @@ function redactNamedValues(text: string): string {
   return out + text.slice(last);
 }
 
-export function redactSecrets(text: string): string {
+/** Redacts, then cuts to `maxLength` (pass Infinity to keep the full text). */
+export function redactSecrets(text: string, maxLength = MAX_REQUEST_INPUT): string {
   let out = text;
   for (const [pattern, replacement] of PATTERNS) out = out.replace(pattern, replacement as string);
-  return redactNamedValues(out).slice(0, MAX_REQUEST_INPUT);
+  return redactNamedValues(out).slice(0, maxLength);
 }

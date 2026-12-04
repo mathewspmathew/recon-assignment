@@ -98,6 +98,8 @@ export const checks = pgTable("checks", {
   reason: text("reason"),
   engine: text("engine").$type<Engine>().notNull(),
   latencyMs: integer("latency_ms").notNull().default(0),
+  /** Set when a hook let this action through because of an earlier decision (that check's id). */
+  coveredBy: text("covered_by"),
 });
 
 export const checkMatches = pgTable(
