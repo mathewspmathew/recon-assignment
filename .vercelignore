@@ -1,0 +1,9 @@
+# Never upload secrets or private working files with `vercel deploy`.
+.env*
+.neon
+memory/
+.superpowers/
+.playwright-mcp/
+.next/
+node_modules/
+tsconfig.tsbuildinfo
