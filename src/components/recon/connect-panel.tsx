@@ -60,7 +60,9 @@ export function ConnectPanel({ projectId }: { projectId: string }) {
 
   const snippets = useMemo(
     () => ({
-      claudeCmd: `claude mcp add --transport http recon ${mcpUrl} \\\n  --header "Authorization: Bearer $RECON_KEY"`,
+      // Only this local-scope command gets the fresh key (user override of org rule #6, 2026-12-08);
+      // files that may be committed keep the env var.
+      claudeCmd: `claude mcp add --transport http recon ${mcpUrl} \\\n  --header "Authorization: Bearer ${secret ?? "$RECON_KEY"}"`,
       claudeJson: JSON.stringify(
         { mcpServers: { recon: { type: "http", url: mcpUrl, headers: { Authorization: "Bearer ${RECON_KEY}" } } } },
         null,
@@ -185,6 +187,11 @@ export function ConnectPanel({ projectId }: { projectId: string }) {
           </TabsList>
           <TabsContent value="claude" className="flex flex-col gap-4 pt-4">
             <CodeBlock code={snippets.claudeCmd} language="bash" filename="Run once" showLineNumbers={false} />
+            {secret && (
+              <p className="-mt-2 text-xs text-muted-foreground">
+                Your new key is filled in. Claude Code saves it to ~/.claude.json, outside the repo.
+              </p>
+            )}
             <p className="text-sm text-muted-foreground">Or commit it to the repo so everyone on the project gets it:</p>
             <CodeBlock code={snippets.claudeJson} language="json" filename=".mcp.json" />
             <CodeBlock code={NOTE} language="text" filename="CLAUDE.md" />
