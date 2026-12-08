@@ -217,7 +217,17 @@ export async function updateRule(db: Db, id: string, patch: RulePatch): Promise<
     const now = new Date();
     const source = patch.source ?? rule.source;
     const version = rule.version + 1;
-    Object.assign(set, next, { source, version, updatedAt: now, hints: { ...deriveHint(next), ...(rule.hints ?? {}), ...(set.hints ?? {}) } });
+    // New wording, new keywords: keep the old ones and add the new text's, so an edit
+    // can only make the prompt filter check more. "Fridays only" follows the new wording.
+    const derived = deriveHint(next);
+    const old = rule.hints ?? null;
+    const hints: RuleHint = {
+      ...(old ?? {}),
+      ...(set.hints ?? {}),
+      keywords: Array.from(new Set([...(old?.keywords ?? []), ...derived.keywords])),
+      friday: derived.friday,
+    };
+    Object.assign(set, next, { source, version, updatedAt: now, hints });
     await db.batch([
       db.update(rules).set(set).where(eq(rules.id, id)),
       db.insert(ruleVersions).values({

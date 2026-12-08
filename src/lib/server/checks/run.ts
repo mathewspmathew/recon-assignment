@@ -101,7 +101,7 @@ export async function runCheck(input: RunCheckInput, deps: { llm?: Llm; db?: Db 
   const request = redactSecrets(input.prompt);
   // The same request again (a retried prompt, a repeated push): return the answer
   // already given. The Playground and a forced weekday always check afresh.
-  if (input.weekday === undefined && input.tool !== "Playground") {
+  if (input.reuse !== false && input.weekday === undefined && input.tool !== "Playground") {
     const earlier = await findReusableCheck(db, { userId: user.id, projectId: project.id, weekday, prompt: request });
     if (earlier) return earlier;
   }
