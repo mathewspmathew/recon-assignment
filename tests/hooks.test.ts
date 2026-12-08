@@ -41,11 +41,26 @@ afterEach(() => {
 afterAll(() => setDbForTests(null));
 
 describe("prompt hook (UserPromptSubmit)", () => {
-  it("prompt hook returns {} when nothing conflicts", async () => {
-    setLlmForTests(conflictsLlm([]));
+  it("skips the model when no rule's words appear, and tells the AI so", async () => {
+    const llm = vi.fn(conflictsLlm(["r-friday"]));
+    setLlmForTests(llm as never);
+    const before = await db.$count(checks);
     const res = await hook(promptHook, { hook_event_name: "UserPromptSubmit", prompt: "Summarise yesterday's error logs" });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({});
+    const body = await res.json();
+    expect(llm).not.toHaveBeenCalled();
+    expect(await db.$count(checks)).toBe(before);
+    expect(body.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
+    expect(body.hookSpecificOutput.additionalContext).toContain("Recon checked this request");
+    expect(body.hookSpecificOutput.additionalContext).toContain("before merging, deploying");
+  });
+
+  it("a clear check still tells the AI, with its check_id, so it needn't call recon_check again", async () => {
+    setLlmForTests(conflictsLlm([]));
+    const body = await (await hook(promptHook, { hook_event_name: "UserPromptSubmit", prompt: "deploy the docs site" })).json();
+    expect(body.hookSpecificOutput.additionalContext).toMatch(/^Recon checked this request/);
+    expect(body.hookSpecificOutput.additionalContext).toContain("Clear");
+    expect(body.hookSpecificOutput.additionalContext).toMatch(/check_id: c-/);
   });
 
   it("prompt hook returns additionalContext naming rule #1 on Friday", async () => {

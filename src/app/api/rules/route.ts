@@ -34,6 +34,7 @@ type NewRule = {
   priority?: number;
   source?: RuleSource;
   createdBy?: string;
+  triggers?: string[];
 };
 
 export async function POST(req: Request) {
@@ -54,6 +55,7 @@ export async function POST(req: Request) {
     priority: input.priority ?? 5,
     source: input.source === "ai" ? "ai" : "as-written",
     createdBy: input.createdBy ?? "Unknown",
+    triggers: Array.isArray(input.triggers) ? input.triggers : undefined,
   });
   return ok(rule, 201);
 }

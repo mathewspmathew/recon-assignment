@@ -10,6 +10,8 @@ export interface RuleHint {
   also?: string[];
   /** Phrases that show the person already did what the rule asks. */
   comply?: string[];
+  /** Words a lead keeps on the rule: a prompt with none of them (or the keywords) skips the model in the prompt hook. */
+  triggers?: string[];
 }
 
 export type Engine = "llm" | "keywords";

@@ -18,6 +18,18 @@ import { Btn } from "./ui";
 const FIELD =
   "w-full rounded-[10px] border border-input bg-card px-3.5 py-3 text-[15px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-pine/50 focus-visible:ring-2 focus-visible:ring-pine/25";
 
+/** Trigger words as the server stores them: lower case, trimmed, no repeats. */
+const cleanWords = (words: string[]) =>
+  Array.from(new Set(words.map((w) => w.toLowerCase().replace(/\s+/g, " ").trim()).filter(Boolean)));
+const parseWords = (s: string) => cleanWords(s.split(","));
+
+/** Moves the lead to the trigger-word field after a save. */
+function focusTriggers() {
+  const field = document.getElementById("triggers");
+  field?.scrollIntoView({ behavior: "smooth", block: "center" });
+  field?.focus({ preventScroll: true });
+}
+
 function Labelled({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -54,7 +66,7 @@ export function RuleEditor({
   useEffect(() => {
     if (mode === "edit" && rule) {
       d.reset({ scope: rule.scope, projectId: rule.projectId, topicId: rule.topicId });
-      d.set({ raw: "", step: "review", title: rule.title, text: rule.text, appliesWhen: rule.appliesWhen, priority: rule.priority });
+      d.set({ raw: "", step: "review", title: rule.title, text: rule.text, appliesWhen: rule.appliesWhen, priority: rule.priority, triggers: (rule.triggers ?? []).join(", ") });
     } else {
       d.reset({ scope: init?.scope ?? "org", projectId: init?.projectId ?? null, topicId: init?.topicId ?? "" });
     }
@@ -83,6 +95,27 @@ export function RuleEditor({
     router.push(`/app/rules/${r.id}`);
   };
 
+  // "Apply as written" skips the review step, so say which words Recon picked and offer to edit them.
+  const savedAsWritten = (r: RuleWithStats) => {
+    const words = r.triggers ?? [];
+    toast({
+      title: `Applied rule #${r.number}`,
+      description: words.length
+        ? `Recon checks prompts that mention: ${words.slice(0, 6).join(", ")}${words.length > 6 ? "…" : ""}. Add the ways people really ask.`
+        : "Recon found no trigger words, so it checks every typed prompt against this rule.",
+      status: "success",
+      action: { label: "Edit trigger words", onClick: () => focusTriggers() },
+      duration: 10_000,
+    });
+    router.push(`/app/rules/${r.id}`);
+  };
+
+  // In edit mode: did the wording change (a new version), or only the trigger words?
+  const contentChanged =
+    mode === "edit" && !!rule && (d.title !== rule.title || d.text !== rule.text || d.appliesWhen !== rule.appliesWhen || d.priority !== rule.priority);
+  const triggersChanged = mode === "edit" && !!rule && parseWords(d.triggers).join("\n") !== cleanWords(rule.triggers ?? []).join("\n");
+  const onlyTriggers = mode === "edit" && !contentChanged && triggersChanged;
+
   const applyAsWritten = () => {
     if (!user) return;
     if (mode === "edit" && rule) {
@@ -104,17 +137,24 @@ export function RuleEditor({
         source: "as-written",
         createdBy: user.name,
       },
-      { onSuccess: (r) => saved(r, "Applied"), onError: (e) => toast({ title: e.message, status: "error" }) },
+      { onSuccess: savedAsWritten, onError: (e) => toast({ title: e.message, status: "error" }) },
     );
   };
 
   const applyReviewed = () => {
     if (!user) return;
-    const payload = { title: d.title, text: d.text, appliesWhen: d.appliesWhen, priority: d.priority };
+    const triggers = parseWords(d.triggers);
+    const payload = { title: d.title, text: d.text, appliesWhen: d.appliesWhen, priority: d.priority, triggers };
     if (mode === "edit" && rule) {
       update.mutate(
         { ...payload, topicId: d.topicId, source: d.ai ? "ai" : rule.source, editedBy: user.name, note: noteRef.current?.value },
-        { onSuccess: (r) => saved(r, "Updated"), onError: (e) => toast({ title: e.message, status: "error" }) },
+        {
+          onSuccess: (r) =>
+            onlyTriggers
+              ? toast({ title: `Saved trigger words for rule #${r.number}`, description: "The rule's wording and version are unchanged.", status: "success" })
+              : saved(r, "Updated"),
+          onError: (e) => toast({ title: e.message, status: "error" }),
+        },
       );
       return;
     }
@@ -256,6 +296,19 @@ export function RuleEditor({
             >
               <Textarea id="when" value={d.appliesWhen} onChange={(e) => d.set({ appliesWhen: e.target.value })} className={cn(FIELD, "min-h-16")} />
             </Labelled>
+            <Labelled
+              id="triggers"
+              label="Trigger words"
+              hint="Comma-separated. Recon runs the full check on a typed prompt only when one of these words (or a release word like deploy or merge) appears, or the prompt is very short. Add the ways people really ask, file paths and service names. Before a merge or deploy, Recon always checks."
+            >
+              <input
+                id="triggers"
+                value={d.triggers}
+                onChange={(e) => d.set({ triggers: e.target.value })}
+                placeholder="legal/, terms of service, contract"
+                className={FIELD}
+              />
+            </Labelled>
           </div>
         </div>
       )}
@@ -317,7 +370,7 @@ export function RuleEditor({
         ) : (
           <>
             <Btn onClick={applyReviewed} disabled={!d.text.trim() || busy}>
-              {busy ? "Applying…" : mode === "edit" ? `Save as version ${(rule?.version ?? 0) + 1}` : "Apply rule"}
+              {busy ? "Applying…" : onlyTriggers ? "Save trigger words" : mode === "edit" ? `Save as version ${(rule?.version ?? 0) + 1}` : "Apply rule"}
             </Btn>
             <Btn variant="secondary" onClick={askAi} disabled={!d.raw.trim() || draft.isPending}>
               <Sparkles className="h-4 w-4" />

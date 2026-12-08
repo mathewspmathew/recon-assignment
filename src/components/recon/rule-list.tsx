@@ -10,6 +10,25 @@ import { EmptyState, LinkBtn, PriorityBadge, ScopeTag, timeAgo } from "./ui";
 import { useState } from "react";
 import { useToast } from "@/components/providers";
 
+const SHOWN_TRIGGERS = 6;
+
+/** The words that make Recon check a typed prompt against this rule. */
+function TriggerWords({ words }: { words: string[] }) {
+  if (!words.length) return null;
+  const extra = words.length - SHOWN_TRIGGERS;
+  return (
+    <span className="mt-2 flex flex-wrap items-center gap-1.5" aria-label={`Trigger words: ${words.join(", ")}`}>
+      <span className="text-xs text-muted-foreground">Trigger words</span>
+      {words.slice(0, SHOWN_TRIGGERS).map((w) => (
+        <span key={w} className="rounded-md bg-mist px-1.5 py-0.5 text-xs text-pine">
+          {w}
+        </span>
+      ))}
+      {extra > 0 && <span className="text-xs text-muted-foreground">+{extra} more</span>}
+    </span>
+  );
+}
+
 export function RuleRow({ rule, showScope = false, readOnly = false }: { rule: RuleWithStats; showScope?: boolean; readOnly?: boolean }) {
   const body = (
     <>
@@ -24,6 +43,7 @@ export function RuleRow({ rule, showScope = false, readOnly = false }: { rule: R
         <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
           {rule.appliesWhen ? `Applies when ${rule.appliesWhen.charAt(0).toLowerCase()}${rule.appliesWhen.slice(1)}` : "No condition yet. Matched on the rule text."}
         </span>
+        <TriggerWords words={rule.triggers ?? []} />
         <span className="mt-2 flex flex-wrap items-center gap-2 sm:hidden">
           {showScope && <ScopeTag scope={rule.scope} projectName={rule.projectName} />}
           <PriorityBadge priority={rule.priority} />

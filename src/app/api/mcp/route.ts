@@ -23,10 +23,14 @@ const handler = createMcpHandler(
       {
         title: "Check a task against Northwind's rules",
         description:
-          "Check a task against Northwind's rules. Call this at the start of any task and before merging, deploying or anything hard to undo. Show the result to the user, including its questions.",
+          "Check a task against Northwind's rules. Call this at the start of a task (unless Recon already answered for this request) and before merging, deploying or anything hard to undo. Show the result to the user, including its questions.",
         inputSchema: z.object({
           task: z.string().describe("What the user asked for, in their words."),
           plan: z.string().optional().describe("What you plan to do, including commands such as git push or deploys."),
+          check_id: z
+            .string()
+            .optional()
+            .describe("The check_id Recon already gave for this same request. Recon reuses that answer if it is recent and nothing changed. Leave it out when you give a plan or the task is different."),
         }),
       },
       async (args, ctx) => reconCheck(await callerOf(ctx, "recon_check"), args),

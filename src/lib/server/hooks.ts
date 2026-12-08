@@ -1,26 +1,42 @@
 import type { Check } from "@/lib/types";
 import type { Caller } from "./auth";
 import { redactSecrets } from "./checks/redact";
+import { mightApply } from "./checks/prefilter";
 import { classifyAction } from "./checks/risky";
 import { runCheck } from "./checks/run";
 import { getDb } from "./db/client";
 import { formatCheck } from "./mcp/tools";
 import { listChecks, recordOutcome } from "./repo/checks";
 import { logConnection } from "./repo/keys";
+import { activeRulesFor } from "./repo/rules";
 
 /** Claude Code hook replies. `{}` means "carry on". */
 export type HookReply = Record<string, unknown>;
 
 const WINDOW_MS = 30 * 60_000;
 
-/** UserPromptSubmit: adds Recon's answer as context when a prompt conflicts. Never blocks. */
+const promptContext = (additionalContext: string): HookReply => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } });
+
+const NO_RULE_WORDS =
+  "Recon checked this request: none of Northwind's rules mention anything in it, so no rule applies. Call recon_check before merging, deploying or anything hard to undo.";
+
+/**
+ * UserPromptSubmit: checks the prompt and puts Recon's answer in the AI's
+ * context, clear or not, so the AI needn't call recon_check for the same
+ * request. Prompts that share no words with any rule skip the model. Never blocks.
+ */
 export async function promptHook(caller: Caller, body: { prompt?: unknown }): Promise<HookReply> {
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt) return {};
-  await logConnection(getDb(), { keyId: caller.keyId, tool: caller.tool, method: "hook:UserPromptSubmit" });
+  const db = getDb();
+  await logConnection(db, { keyId: caller.keyId, tool: caller.tool, method: "hook:UserPromptSubmit" });
+  // Decided on the raw prompt, like the action hook: redaction can only remove words.
+  if (!mightApply(await activeRulesFor(db, caller.projectId), prompt).check) return promptContext(NO_RULE_WORDS);
   const check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt, tool: caller.tool });
-  if (!check.matches.some((m) => m.status === "conflict")) return {};
-  return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `Recon (Northwind's rules) checked this request:\n\n${formatCheck(check)}` } };
+  return promptContext(
+    `Recon checked this request against Northwind's rules:\n\n${formatCheck(check)}\n\n` +
+      `If you call recon_check for this same request, pass check_id ${check.id}. Before merging, deploying or anything hard to undo, call it again without check_id and describe that step in plan.`,
+  );
 }
 
 const decide = (permissionDecision: "deny" | "ask", permissionDecisionReason: string): HookReply => ({

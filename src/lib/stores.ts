@@ -65,6 +65,8 @@ type DraftState = {
   text: string;
   appliesWhen: string;
   priority: number;
+  /** Trigger words as the lead edits them: comma-separated. */
+  triggers: string;
   reset: (init?: Partial<Pick<DraftState, "scope" | "projectId" | "topicId">>) => void;
   set: (patch: Partial<Omit<DraftState, "reset" | "set" | "acceptAi">>) => void;
   acceptAi: (draft: RuleDraft) => void;
@@ -81,6 +83,7 @@ const emptyDraft = {
   text: "",
   appliesWhen: "",
   priority: 5,
+  triggers: "",
 };
 
 export const useRuleDraft = create<DraftState>((set) => ({
@@ -95,6 +98,7 @@ export const useRuleDraft = create<DraftState>((set) => ({
       text: draft.text,
       appliesWhen: draft.appliesWhen,
       priority: draft.suggestedPriority,
+      triggers: draft.triggers.join(", "),
     }),
 }));
 
