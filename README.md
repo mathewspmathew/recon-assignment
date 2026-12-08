@@ -6,8 +6,35 @@ Recon checks what an AI coding tool is about to do against the rules a company's
 
 Built for an interview assignment, using a made-up 40-person company called **Northwind**.
 
-- **Live demo:** https://assignment-recon.vercel.app
-- **Demo passcode:** `123456qwerty`. The live demo asks for it once, at sign-in. Creating keys, changing rules and resetting the demo need it.
+**Live demo:** https://assignment-recon.vercel.app
+
+---
+
+## How to use
+
+**Demo passcode:** `123456qwerty`
+
+### In the browser
+
+1. Open https://assignment-recon.vercel.app.
+2. Enter the passcode, then pick **Arjun Rao** (lead) or **Maya Chen** (engineer).
+3. Go to **Playground**, load **"Maya, Friday, billing"** and press **Run check**. You get **Stop**: Friday releases need on-call sign-off. Change the day to Tuesday and run it again to see the difference.
+4. Go to **Violations** and open a row to see what was asked, which rule it broke, and the reason given.
+5. Go to **Org rules → New rule**, write a rule in plain words and press **Apply with AI**.
+
+### In your own Claude Code
+
+1. On the **Connect** page, create a key. It asks for the passcode.
+2. Add Recon to Claude Code:
+   ```bash
+   export RECON_KEY="<your key>"
+   claude mcp add --transport http recon https://assignment-recon.vercel.app/api/mcp \
+     --header "Authorization: Bearer $RECON_KEY"
+   ```
+3. Optional: copy the hooks snippet from the Connect page into `.claude/settings.json`.
+4. Ask Claude "ship my billing fix". Recon answers, and the Connect page turns green.
+
+The Connect page also has the setup for Cursor and Codex.
 
 ---
 
@@ -152,31 +179,6 @@ The assignment asked for one layer built well. We chose **guardrails**.
 - **In time:** checks happen inside the AI tool, before the work, and again before a merge or deploy.
 - **Judgement plus certainty:** a model judges whether a rule applies, and code makes the final call.
 - **Accountability:** every override, with its reason, is logged and linked to the exact rule version.
-
----
-
-## Try it
-
-**On the live demo**
-
-1. **Sign in:** open https://assignment-recon.vercel.app, enter the demo passcode, and pick **Arjun Rao** (lead) or **Maya Chen** (engineer). There is no personal password.
-2. **Playground:** load **"Maya, Friday, billing"** and run the check. Expect **Stop**: rule #1 "Friday releases need on-call sign-off" (priority 9) plus warn-level rules on rollback and a second reviewer. Switch the day to Tuesday and run it again.
-3. **Violations:** open a row to see what was asked, the rules matched, the quotes, the outcome and the reason.
-4. **Org rules → New rule:** write a rule in plain words and press **Apply with AI**.
-
-**From your own Claude Code**
-
-1. **Get a key:** on the **Connect** page, create a key (this needs the passcode).
-2. **Add the MCP server:**
-   ```bash
-   export RECON_KEY="<your key>"
-   claude mcp add --transport http recon https://assignment-recon.vercel.app/api/mcp \
-     --header "Authorization: Bearer $RECON_KEY"
-   ```
-3. **Optional hooks:** copy the hooks snippet from the Connect page into `.claude/settings.json`.
-4. **Ask:** "ship my billing fix". The Connect page turns green when the first call arrives.
-
-The Connect page also gives the setup for Cursor (`.cursor/mcp.json`) and Codex (`.codex/config.toml`).
 
 ---
 
