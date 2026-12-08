@@ -85,6 +85,15 @@ describe("action hook (PreToolUse)", () => {
     expect(await db.$count(checks)).toBe(before);
   });
 
+  it("never reuses an earlier answer: every risky command gets a full check", async () => {
+    const llm = vi.fn(conflictsLlm(["r-friday"]));
+    setLlmForTests(llm as never);
+    const first = await (await hook(actionHook, bash("git push origin main"))).json();
+    const again = await (await hook(actionHook, bash("git push origin main"))).json();
+    expect(llm).toHaveBeenCalledTimes(2);
+    expect(first.hookSpecificOutput.permissionDecisionReason).not.toBe(again.hookSpecificOutput.permissionDecisionReason);
+  });
+
   it("action hook denies 'git push origin main' on Friday with no outcome recorded", async () => {
     setLlmForTests(conflictsLlm(["r-friday"]));
     const body = await (await hook(actionHook, bash("git push origin main"))).json();

@@ -102,7 +102,8 @@ export async function actionHook(caller: Caller, body: { tool_name?: unknown; to
   let check: Check;
   try {
     await logConnection(getDb(), { keyId: caller.keyId, tool: caller.tool, method: "hook:PreToolUse" });
-    check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt: `About to ${raw.kind}: ${summary}`, tool: caller.tool });
+    // The last gate before a push, merge, deploy or database write: always a full check, never a reused answer.
+    check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt: `About to ${raw.kind}: ${summary}`, tool: caller.tool, reuse: false });
   } catch (e) {
     // A risky action Recon couldn't check goes to the user, never silently through.
     console.warn(`[recon] action hook check failed: ${e instanceof Error ? e.message : "unknown error"}`);

@@ -191,4 +191,6 @@ export interface RunCheckInput {
   tool: Tool;
   /** 0 = Sunday … 5 = Friday. Defaults to today. */
   weekday?: number;
+  /** Allow returning a recent identical check. Default true; the action hook and the Playground never reuse. */
+  reuse?: boolean;
 }

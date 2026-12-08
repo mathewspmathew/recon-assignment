@@ -77,4 +77,12 @@ describe("rules repo", () => {
     const rule = (await getRule(db, "r-friday"))!.rule;
     expect(rule.triggers).toEqual(["ship", "merge", "deploy", "release", "push to main", "go live", "main"]);
   });
+
+  it("editing a rule's text adds the new text's keywords and keeps the old ones", async () => {
+    await updateRule(db, "r-friday", { text: "Releases on any weekday need sign-off from the incident commander before deployment.", appliesWhen: "Someone is about to deploy or release.", editedBy: "Arjun Rao" });
+    const hints = (await activeRulesFor(db, "p-billing")).find((r) => r.id === "r-friday")!.hints!;
+    expect(hints.keywords).toEqual(expect.arrayContaining(["ship", "merge", "incident", "commander"]));
+    expect(hints.friday).toBe(false); // the new wording no longer says Friday
+    expect(hints.comply).toContain("signed off"); // hand-written lists are kept
+  });
 });
