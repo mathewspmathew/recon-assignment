@@ -56,6 +56,8 @@ export interface Rule {
   versions: RuleVersion[];
   createdBy: string;
   updatedAt: string;
+  /** Words that make Recon check a prompt against this rule (the lead's list, or the derived keywords). */
+  triggers?: string[];
 }
 
 /** A rule plus the counts the lists need. */
@@ -93,6 +95,8 @@ export interface Check {
   questions: string[];
   outcome: Outcome;
   reason: string | null;
+  /** Set when Recon returned an earlier check for the same request instead of checking again. */
+  reused?: boolean;
 }
 
 /** One row of the violations log: a check that conflicted with one rule. */
@@ -138,6 +142,8 @@ export interface RuleDraft {
   appliesWhen: string;
   suggestedPriority: number;
   warnings: string[];
+  /** Words a prompt might contain when the rule applies. */
+  triggers: string[];
 }
 
 export interface Stats {
@@ -168,6 +174,7 @@ export type SaveRuleInput = {
   priority: number;
   source: RuleSource;
   createdBy: string;
+  triggers?: string[];
 };
 
 /** A project card: the project plus its counts. */

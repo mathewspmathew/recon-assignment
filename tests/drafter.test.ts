@@ -51,6 +51,15 @@ describe("draftRule", () => {
     expect(d.appliesWhen).toMatch(/^(Someone is|The work)/);
   });
 
+  it("returns the model's trigger words, cleaned: lower case, trimmed, no repeats, at most 20", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => `word${i}`);
+    const d = await draftRule(input, { llm: fake({ triggers: ["  Deploy ", "deploy", "Go Live", "", "x".repeat(60), ...many] }), db });
+    expect(d.triggers.slice(0, 2)).toEqual(["deploy", "go live"]);
+    expect(d.triggers).not.toContain("");
+    expect(d.triggers.every((t) => t.length <= 40)).toBe(true);
+    expect(d.triggers).toHaveLength(20);
+  });
+
   it("falls back to the heuristic when llm throws", async () => {
     const d = await draftRule(input, {
       llm: (async () => {
@@ -61,5 +70,6 @@ describe("draftRule", () => {
     expect(d.text).toBe("No friday releases unless on-call says ok.");
     expect(d.appliesWhen).toBe("Someone is about to merge to main, deploy or release, and it is Friday.");
     expect(d.suggestedPriority).toBe(9);
+    expect(d.triggers).toEqual(expect.arrayContaining(["friday", "releases"]));
   });
 });

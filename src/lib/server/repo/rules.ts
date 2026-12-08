@@ -16,6 +16,8 @@ export type RulePatch = {
   source?: RuleSource;
   editedBy?: string;
   note?: string;
+  /** The lead's trigger words. Not part of the rule's wording, so no new version. */
+  triggers?: string[];
 };
 
 type RuleRow = typeof rules.$inferSelect;
@@ -37,6 +39,16 @@ export function deriveHint(rule: Pick<Rule, "text" | "appliesWhen" | "title">): 
     keywords: Array.from(new Set(words)).slice(0, 12),
     friday: /friday/i.test(`${rule.appliesWhen} ${rule.text}`),
   };
+}
+
+/** Trigger words as stored: lower case, trimmed, no repeats, short, at most 20. */
+export function cleanTriggers(words: unknown): string[] {
+  if (!Array.isArray(words)) return [];
+  const out = words
+    .filter((w): w is string => typeof w === "string")
+    .map((w) => w.toLowerCase().replace(/\s+/g, " ").trim())
+    .filter((w) => w.length > 0 && w.length <= 40);
+  return Array.from(new Set(out)).slice(0, 20);
 }
 
 const clampPriority = (p: number) => Math.min(10, Math.max(1, Math.round(p)));
@@ -80,6 +92,7 @@ function toRule(r: RuleRow, versions: RuleVersion[]): Rule & { hints: RuleHint |
     versions,
     createdBy: r.createdBy,
     updatedAt: iso(r.updatedAt),
+    triggers: r.hints?.triggers ?? r.hints?.keywords ?? [],
     hints: r.hints ?? null,
   };
 }
@@ -161,7 +174,7 @@ export async function createRule(db: Db, input: SaveRuleInput): Promise<RuleWith
       version: 1,
       createdBy,
       updatedAt: now,
-      hints: deriveHint({ title, text, appliesWhen }),
+      hints: { ...deriveHint({ title, text, appliesWhen }), ...(input.triggers ? { triggers: cleanTriggers(input.triggers) } : {}) },
     }),
     db.insert(ruleVersions).values({ ruleId: id, version: 1, title, text, appliesWhen, priority, source, editedBy: createdBy, editedAt: now, note: "Created." }),
   ]);
@@ -185,14 +198,26 @@ export async function updateRule(db: Db, id: string, patch: RulePatch): Promise<
   if (changed && !next.text) throw new Error("A rule can't be empty.");
 
   const set: Partial<typeof rules.$inferInsert> = {};
-  if (typeof patch.active === "boolean") set.active = patch.active;
+  if (typeof patch.active === "boolean" && patch.active !== rule.active) {
+    // Switching a rule on or off changes what Recon checks, so reused checks must see it.
+    set.active = patch.active;
+    set.updatedAt = new Date();
+  }
   if (patch.topicId) set.topicId = patch.topicId;
+  if (patch.triggers) {
+    const triggers = cleanTriggers(patch.triggers);
+    const current = cleanTriggers(rule.hints?.triggers ?? rule.hints?.keywords ?? []);
+    if (triggers.join("\n") !== current.join("\n")) {
+      set.hints = { ...(rule.hints ?? deriveHint(next)), triggers };
+      set.updatedAt = new Date();
+    }
+  }
 
   if (changed) {
     const now = new Date();
     const source = patch.source ?? rule.source;
     const version = rule.version + 1;
-    Object.assign(set, next, { source, version, updatedAt: now, hints: { ...deriveHint(next), ...(rule.hints ?? {}) } });
+    Object.assign(set, next, { source, version, updatedAt: now, hints: { ...deriveHint(next), ...(rule.hints ?? {}), ...(set.hints ?? {}) } });
     await db.batch([
       db.update(rules).set(set).where(eq(rules.id, id)),
       db.insert(ruleVersions).values({

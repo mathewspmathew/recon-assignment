@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/lib/server/db/client";
-import { activeRulesFor, getRule, listRules, updateRule } from "@/lib/server/repo/rules";
+import { activeRulesFor, createRule, getRule, listRules, updateRule } from "@/lib/server/repo/rules";
 import { createTestDb } from "../helpers/db";
 
 let db: Db;
@@ -43,5 +43,38 @@ describe("rules repo", () => {
     expect(ids).toContain("r-friday");
     expect(ids).toContain("r-second-reviewer");
     expect(ids).not.toContain("r-flags");
+  });
+
+  it("toggling active marks the rule as updated, so a reused check can't miss it", async () => {
+    const before = (await getRule(db, "r-secrets"))!.rule.updatedAt;
+    const after = await updateRule(db, "r-secrets", { active: false });
+    expect(Date.parse(after!.updatedAt)).toBeGreaterThan(Date.parse(before));
+  });
+
+  it("stores a lead's trigger words, and edits them without adding a version", async () => {
+    const created = await createRule(db, {
+      scope: "org",
+      projectId: null,
+      topicId: "t-security",
+      title: "Ask legal before changing legal pages",
+      text: "Don't change anything under legal/ without asking the legal team.",
+      appliesWhen: "The work changes legal pages or contracts.",
+      priority: 6,
+      source: "ai",
+      createdBy: "Arjun Rao",
+      triggers: [" Legal/ ", "contract", "contract"],
+    });
+    expect(created.triggers).toEqual(["legal/", "contract"]);
+    const edited = await updateRule(db, created.id, { triggers: ["legal/", "terms of service"] });
+    expect(edited!.triggers).toEqual(["legal/", "terms of service"]);
+    expect(edited!.version).toBe(1);
+    const active = (await activeRulesFor(db, "p-billing")).find((r) => r.id === created.id)!;
+    expect(active.hints?.triggers).toEqual(["legal/", "terms of service"]);
+    expect(active.hints?.keywords.length).toBeGreaterThan(0);
+  });
+
+  it("a rule saved without trigger words shows its derived keywords as the starting list", async () => {
+    const rule = (await getRule(db, "r-friday"))!.rule;
+    expect(rule.triggers).toEqual(["ship", "merge", "deploy", "release", "push to main", "go live", "main"]);
   });
 });

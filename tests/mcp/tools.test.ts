@@ -4,6 +4,7 @@ import { setDbForTests, type Db } from "@/lib/server/db/client";
 import { setLlmForTests } from "@/lib/server/llm";
 import { reconCheck, reconListRules, reconRecordOutcome } from "@/lib/server/mcp/tools";
 import { getCheck } from "@/lib/server/repo/checks";
+import { runCheck } from "@/lib/server/checks/run";
 import { createTestDb } from "../helpers/db";
 import { conflictsLlm } from "../helpers/llm";
 
@@ -75,6 +76,44 @@ describe("MCP tools", () => {
     const money = (await reconListRules(maya, { topic: "money" })).content[0].text;
     expect(money).toContain("Invoices are immutable once sent");
     expect(money).not.toContain("Friday releases");
+  });
+
+  describe("check_id reuse", () => {
+    const hookCheck = () => runCheck({ userId: "u-maya", projectId: "p-billing", prompt: "ship my billing fix", tool: "Claude Code" });
+
+    it("returns the prompt hook's check for the same request, without a model call", async () => {
+      const earlier = await hookCheck();
+      let calls = 0;
+      setLlmForTests((async () => {
+        calls++;
+        return { matches: [] };
+      }) as never);
+      const res = await reconCheck(maya, { task: "Ship Maya's billing fix", check_id: earlier.id });
+      expect(calls).toBe(0);
+      expect(checkIdOf(res.content[0].text)).toBe(earlier.id);
+      expect(res.content[0].text).toContain('Reused Recon\'s answer from 0 min ago for "ship my billing fix"');
+      expect(res.structuredContent).toMatchObject({ check_id: earlier.id, verdict: "stop", reused: true });
+    });
+
+    it("checks again when a plan is given: the plan is new information", async () => {
+      const earlier = await hookCheck();
+      const res = await reconCheck(maya, { task: "Ship my billing fix", plan: "git push origin main", check_id: earlier.id });
+      expect(checkIdOf(res.content[0].text)).not.toBe(earlier.id);
+    });
+
+    it("checks again for another user's check_id, without revealing it", async () => {
+      const earlier = await hookCheck();
+      const res = await reconCheck(priya, { task: "Ship my billing fix", check_id: earlier.id });
+      expect(checkIdOf(res.content[0].text)).not.toBe(earlier.id);
+      expect(res.content[0].text).not.toContain("Reused");
+    });
+
+    it("checks again when a newer check exists, so an old clear answer can't be picked", async () => {
+      const earlier = await hookCheck();
+      await runCheck({ userId: "u-maya", projectId: "p-billing", prompt: "deploy the billing service", tool: "Claude Code" });
+      const res = await reconCheck(maya, { task: "Ship my billing fix", check_id: earlier.id });
+      expect(checkIdOf(res.content[0].text)).not.toBe(earlier.id);
+    });
   });
 
   it("detectTool maps user agents", () => {

@@ -1,7 +1,7 @@
 import { BANDS } from "@/lib/priority";
 import type { Check, Outcome, Verdict } from "@/lib/types";
 import type { Caller } from "../auth";
-import { runCheck } from "../checks/run";
+import { currentWeekday, findReusableCheck, runCheck } from "../checks/run";
 import { getDb } from "../db/client";
 import { getCheck, OutcomeError, recordOutcome } from "../repo/checks";
 import { listRules, listTopics } from "../repo/rules";
@@ -9,7 +9,7 @@ import { listRules, listTopics } from "../repo/rules";
 export type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
 export const SERVER_INSTRUCTIONS =
-  "Before starting a task and before any irreversible action, call recon_check. If it reports a conflict, do not proceed until the user follows the rule or gives a reason to override; then call recon_record_outcome. Never hide Recon's answer from the user.";
+  "Before starting a task, call recon_check, unless your context already has Recon's answer for this request (it starts \"Recon checked this request\"). Always call it before merging, deploying or any other irreversible action, describing that action in `plan`. If it reports a conflict, do not proceed until the user follows the rule or gives a reason to override; then call recon_record_outcome. Never hide Recon's answer from the user.";
 
 const VERDICT_LINE: Record<Verdict, string> = {
   clear: "Clear: nothing in Northwind's rules conflicts with this.",
@@ -38,13 +38,28 @@ export function formatCheck(check: Check): string {
   return lines.join("\n");
 }
 
-export async function reconCheck(caller: Caller, args: { task: string; plan?: string }): Promise<ToolResult> {
+/** The line that tells the AI (and the user) an earlier answer was returned, and for what. */
+function reusedLine(check: Check): string {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(check.createdAt)) / 60_000));
+  const asked = check.prompt.length > 200 ? `${check.prompt.slice(0, 200)}…` : check.prompt;
+  return `Reused Recon's answer from ${minutes} min ago for "${asked}". Call recon_check without check_id if this task is different.`;
+}
+
+export async function reconCheck(caller: Caller, args: { task: string; plan?: string; check_id?: string }): Promise<ToolResult> {
   const task = (args.task ?? "").trim();
   if (!task) return fail("Describe the task in `task`.");
-  const prompt = args.plan?.trim() ? `${task}\n\nPlan: ${args.plan.trim()}` : task;
+  const plan = args.plan?.trim();
+  const prompt = plan ? `${task}\n\nPlan: ${plan}` : task;
   try {
-    const check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt, tool: caller.tool });
-    return text(formatCheck(check), {
+    // An earlier answer for this request is reused only when nothing new is described:
+    // a plan (a merge, a deploy) is new information and always gets a fresh check.
+    const earlier =
+      args.check_id?.trim() && !plan
+        ? await findReusableCheck(getDb(), { userId: caller.userId, projectId: caller.projectId, weekday: currentWeekday(), checkId: args.check_id.trim() })
+        : null;
+    const check = earlier ?? (await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt, tool: caller.tool }));
+    const body = formatCheck(check);
+    return text(check.reused ? `${reusedLine(check)}\n\n${body}` : body, {
       structuredContent: {
         check_id: check.id,
         verdict: check.verdict,
@@ -52,6 +67,7 @@ export async function reconCheck(caller: Caller, args: { task: string; plan?: st
           .filter((m) => m.status === "conflict")
           .map((m) => ({ rule: m.ruleNumber, title: m.ruleTitle, scope: m.scope, priority: m.priority, quote: m.quote })),
         questions: check.questions,
+        ...(check.reused ? { reused: true } : {}),
       },
     });
   } catch (e) {
