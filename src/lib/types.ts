@@ -1,7 +1,7 @@
 export type Scope = "org" | "project";
 export type Role = "lead" | "engineer";
 export type RuleSource = "ai" | "as-written";
-export type Band = "tip" | "warn" | "stop";
+export type Band = "tip" | "warn" | "stop" | "block";
 export type MatchStatus = "ok" | "conflict" | "unclear";
 export type Verdict = "clear" | Band;
 export type Outcome = "pending" | "complied" | "overridden";
@@ -155,4 +155,33 @@ export interface Settings {
   orgName: string;
   model: string;
   bands: { tipMax: number; warnMax: number };
+}
+
+/** What the rule editor sends to create a rule. */
+export type SaveRuleInput = {
+  scope: Scope;
+  projectId: string | null;
+  topicId: string;
+  title: string;
+  text: string;
+  appliesWhen: string;
+  priority: number;
+  source: RuleSource;
+  createdBy: string;
+};
+
+/** A project card: the project plus its counts. */
+export type ProjectSummary = Project & { ruleCount: number; violationsThisWeek: number };
+
+/** Filters for the violations log. `user` is a member id. */
+export type ViolationQuery = { scope?: Scope | ""; projectId?: string; user?: string; outcome?: Outcome | ""; minPriority?: number; ruleId?: string };
+
+/** Input to a check, from the Playground, MCP or hooks. */
+export interface RunCheckInput {
+  userId: string;
+  projectId: string;
+  prompt: string;
+  tool: Tool;
+  /** 0 = Sunday … 5 = Friday. Defaults to today. */
+  weekday?: number;
 }

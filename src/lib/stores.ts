@@ -8,22 +8,27 @@ import type { Member, Outcome, RuleDraft, Scope } from "./types";
 
 type SessionState = {
   user: Member | null;
+  /** The public demo's passcode, asked once at sign-in. */
+  passcode: string | null;
   hydrated: boolean;
   signIn: (user: Member) => void;
   signOut: () => void;
+  setPasscode: (passcode: string | null) => void;
 };
 
 export const useSession = create<SessionState>()(
   persist(
     (set) => ({
       user: null,
+      passcode: null,
       hydrated: false,
       signIn: (user) => set({ user }),
       signOut: () => set({ user: null }),
+      setPasscode: (passcode) => set({ passcode }),
     }),
     {
       name: "recon-session",
-      partialize: (s) => ({ user: s.user }),
+      partialize: (s) => ({ user: s.user, passcode: s.passcode }),
       onRehydrateStorage: () => () => useSession.setState({ hydrated: true }),
     },
   ),

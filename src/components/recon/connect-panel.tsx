@@ -70,12 +70,30 @@ export function ConnectPanel({ projectId }: { projectId: string }) {
         {
           hooks: {
             UserPromptSubmit: [
-              { hooks: [{ type: "command", command: `curl -s ${origin}/api/hooks/prompt -H "Authorization: Bearer $RECON_KEY" --data-binary @-` }] },
+              {
+                hooks: [
+                  {
+                    type: "http",
+                    url: `${origin}/api/hooks/prompt`,
+                    timeout: 30,
+                    headers: { Authorization: "Bearer $RECON_KEY" },
+                    allowedEnvVars: ["RECON_KEY"],
+                  },
+                ],
+              },
             ],
             PreToolUse: [
               {
-                matcher: "Bash",
-                hooks: [{ type: "command", command: `curl -s ${origin}/api/hooks/action -H "Authorization: Bearer $RECON_KEY" --data-binary @-` }],
+                matcher: "Bash|mcp__.*",
+                hooks: [
+                  {
+                    type: "http",
+                    url: `${origin}/api/hooks/action`,
+                    timeout: 30,
+                    headers: { Authorization: "Bearer $RECON_KEY" },
+                    allowedEnvVars: ["RECON_KEY"],
+                  },
+                ],
               },
             ],
           },

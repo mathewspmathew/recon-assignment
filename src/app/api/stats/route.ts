@@ -1,8 +1,9 @@
 import { connection } from "next/server";
-import { stats } from "@/lib/server/db";
+import { getDb } from "@/lib/server/db/client";
 import { ok } from "@/lib/server/http";
+import { getStats } from "@/lib/server/repo/checks";
 
 export async function GET() {
   await connection();
-  return ok(stats());
+  return ok(await getStats(getDb()));
 }

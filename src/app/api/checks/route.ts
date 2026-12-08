@@ -1,43 +1,38 @@
 import { connection } from "next/server";
-import { db, violationRows } from "@/lib/server/db";
-import { runCheck } from "@/lib/server/engine";
+import { runCheck } from "@/lib/server/checks/run";
+import { getDb } from "@/lib/server/db/client";
 import { bad, body, ok } from "@/lib/server/http";
-import type { Tool } from "@/lib/types";
+import { listChecks, listViolations } from "@/lib/server/repo/checks";
+import type { Outcome, Scope, Tool } from "@/lib/types";
+
+const outcomeOf = (v: string | null): Outcome | undefined =>
+  v === "pending" || v === "complied" || v === "overridden" ? v : undefined;
 
 /**
- * GET /api/checks?view=violations&scope=org&projectId=…&user=…&outcome=…&minPriority=…
+ * GET /api/checks?view=violations&scope=org&projectId=…&user=…&outcome=…&minPriority=…&ruleId=…
  * GET /api/checks?view=all   (every check, including ones with no conflict)
  */
 export async function GET(req: Request) {
   await connection();
   const p = new URL(req.url).searchParams;
-  const view = p.get("view") ?? "violations";
-  const projectId = p.get("projectId");
-  const projectName = projectId ? db().projects.find((x) => x.id === projectId)?.name : null;
-  const user = p.get("user");
-  const outcome = p.get("outcome");
-  const ruleId = p.get("ruleId");
+  const db = getDb();
+  const projectId = p.get("projectId") ?? undefined;
+  const user = p.get("user") ?? undefined;
+  const outcome = outcomeOf(p.get("outcome"));
 
-  if (view === "all") {
-    const checks = db().checks.filter(
-      (c) => (!projectId || c.projectId === projectId) && (!user || c.userId === user) && (!outcome || c.outcome === outcome),
-    );
-    return ok([...checks].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-  }
+  if ((p.get("view") ?? "violations") === "all") return ok(await listChecks(db, { projectId, userId: user, outcome }));
 
   const scope = p.get("scope");
-  const minPriority = Number(p.get("minPriority") ?? 1);
-  const userName = user ? db().members.find((m) => m.id === user)?.name : null;
-  const rows = violationRows().filter(
-    (r) =>
-      (!scope || r.scope === scope) &&
-      (!projectName || r.projectName === projectName) &&
-      (!userName || r.userName === userName) &&
-      (!outcome || r.outcome === outcome) &&
-      (!ruleId || r.ruleId === ruleId) &&
-      r.priority >= minPriority,
+  return ok(
+    await listViolations(db, {
+      scope: scope === "org" || scope === "project" ? (scope as Scope) : undefined,
+      projectId,
+      user,
+      outcome,
+      ruleId: p.get("ruleId") ?? undefined,
+      minPriority: Number(p.get("minPriority") ?? 1) || 1,
+    }),
   );
-  return ok(rows);
 }
 
 export async function POST(req: Request) {
@@ -45,16 +40,14 @@ export async function POST(req: Request) {
   if (!input.prompt?.trim()) return bad("Type what you want the AI to do.");
   if (!input.userId || !input.projectId) return bad("Pick who is asking and which project.");
   try {
-    return ok(
-      runCheck({
-        userId: input.userId,
-        projectId: input.projectId,
-        prompt: input.prompt.trim(),
-        tool: input.tool ?? "Playground",
-        weekday: input.weekday,
-      }),
-      201,
-    );
+    const check = await runCheck({
+      userId: input.userId,
+      projectId: input.projectId,
+      prompt: input.prompt.trim(),
+      tool: input.tool ?? "Playground",
+      weekday: input.weekday,
+    });
+    return ok(check, 201);
   } catch (e) {
     return bad(e instanceof Error ? e.message : "Check failed.");
   }

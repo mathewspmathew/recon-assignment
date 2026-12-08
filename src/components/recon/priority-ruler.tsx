@@ -5,11 +5,11 @@ import { BAND_CLASS, BANDS, bandOf } from "@/lib/priority";
 import type { Band } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const ORDER: Band[] = ["tip", "warn", "stop"];
+const ORDER: Band[] = ["tip", "warn", "stop", "block"];
 
 /**
  * The one bold element in the product: priority as a physical scale.
- * The beUI ruler scrolls under a fixed needle; above it, the three bands show
+ * The beUI ruler scrolls under a fixed needle; above it, the four bands show
  * what this number makes Recon do, and the current band lights up.
  */
 export function PriorityRuler({ value, onChange }: { value: number; onChange: (v: number) => void }) {
@@ -28,7 +28,7 @@ export function PriorityRuler({ value, onChange }: { value: number; onChange: (v
         </div>
       </div>
 
-      <div className="mt-5 grid grid-cols-[3fr_4fr_3fr] gap-1.5" aria-hidden>
+      <div className="mt-5 grid grid-cols-[3fr_4fr_2fr_1fr] gap-1.5" aria-hidden>
         {ORDER.map((b) => (
           <div
             key={b}
