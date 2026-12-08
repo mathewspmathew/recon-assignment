@@ -45,7 +45,7 @@ describe("rules repo", () => {
     expect(ids).not.toContain("r-flags");
   });
 
-  it("toggling active marks the rule as updated, so a reused check can't miss it", async () => {
+  it("toggling active marks the rule as updated", async () => {
     const before = (await getRule(db, "r-secrets"))!.rule.updatedAt;
     const after = await updateRule(db, "r-secrets", { active: false });
     expect(Date.parse(after!.updatedAt)).toBeGreaterThan(Date.parse(before));

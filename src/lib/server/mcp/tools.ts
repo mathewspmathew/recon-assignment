@@ -1,7 +1,7 @@
 import { BANDS } from "@/lib/priority";
 import type { Check, Outcome, Verdict } from "@/lib/types";
 import type { Caller } from "../auth";
-import { currentWeekday, findReusableCheck, runCheck } from "../checks/run";
+import { runCheck } from "../checks/run";
 import { getDb } from "../db/client";
 import { getCheck, OutcomeError, recordOutcome } from "../repo/checks";
 import { listRules, listTopics } from "../repo/rules";
@@ -38,28 +38,14 @@ export function formatCheck(check: Check): string {
   return lines.join("\n");
 }
 
-/** The line that tells the AI (and the user) an earlier answer was returned, and for what. */
-function reusedLine(check: Check): string {
-  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(check.createdAt)) / 60_000));
-  const asked = check.prompt.length > 200 ? `${check.prompt.slice(0, 200)}…` : check.prompt;
-  return `Reused Recon's answer from ${minutes} min ago for "${asked}". Call recon_check without check_id if this task is different.`;
-}
-
-export async function reconCheck(caller: Caller, args: { task: string; plan?: string; check_id?: string }): Promise<ToolResult> {
+export async function reconCheck(caller: Caller, args: { task: string; plan?: string }): Promise<ToolResult> {
   const task = (args.task ?? "").trim();
   if (!task) return fail("Describe the task in `task`.");
   const plan = args.plan?.trim();
   const prompt = plan ? `${task}\n\nPlan: ${plan}` : task;
   try {
-    // An earlier answer for this request is reused only when nothing new is described:
-    // a plan (a merge, a deploy) is new information and always gets a fresh check.
-    const earlier =
-      args.check_id?.trim() && !plan
-        ? await findReusableCheck(getDb(), { userId: caller.userId, projectId: caller.projectId, weekday: currentWeekday(), checkId: args.check_id.trim() })
-        : null;
-    const check = earlier ?? (await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt, tool: caller.tool }));
-    const body = formatCheck(check);
-    return text(check.reused ? `${reusedLine(check)}\n\n${body}` : body, {
+    const check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt, tool: caller.tool });
+    return text(formatCheck(check), {
       structuredContent: {
         check_id: check.id,
         verdict: check.verdict,
@@ -67,7 +53,6 @@ export async function reconCheck(caller: Caller, args: { task: string; plan?: st
           .filter((m) => m.status === "conflict")
           .map((m) => ({ rule: m.ruleNumber, title: m.ruleTitle, scope: m.scope, priority: m.priority, quote: m.quote })),
         questions: check.questions,
-        ...(check.reused ? { reused: true } : {}),
       },
     });
   } catch (e) {

@@ -69,9 +69,10 @@ If the model fails or takes longer than 20 seconds, a keyword matcher answers in
 
 Two more MCP tools: `recon_record_outcome` records "complied" or "overridden" with a reason, and `recon_list_rules` lists the rules that apply in the project.
 
+To follow one message step by step through every branch, see [What happens when a message is sent?](docs/message-flow.md).
+
 ### 4. Keeping it fast
 
-- **The same request isn't checked twice.** A repeat within 10 minutes gets the earlier answer back, as long as no rule changed in between. `recon_check` also takes the prompt hook's `check_id`, so the AI doesn't ask again about the same request.
 - **Typed prompts that share no words with any rule skip the model.** Each rule has trigger words, which the lead can see and edit. Very short follow-ups ("yes, go ahead") are always checked, and the full check always runs before a merge or deploy.
 
 ---
@@ -202,7 +203,7 @@ npm run dev                    # http://localhost:3000
 **Tests and eval**
 
 ```bash
-npm test          # 168 tests; needs .env.test.local with a separate test DATABASE_URL and TEST_DATABASE_HOST
+npm test          # 162 tests; needs .env.test.local with a separate test DATABASE_URL and TEST_DATABASE_HOST
 npm run eval      # 12 real-model cases against the test database
 ```
 
@@ -242,7 +243,6 @@ evals/  tests/          model eval cases, automated tests
 - **An AI can record its own override.** If an AI ignores its instructions, it can call `recon_record_outcome` with an invented reason and get past a priority 8–9 rule. The override is logged under the person's name, and priority 10 can never be overridden.
 - **Hooks are Claude Code only.** In Cursor and Codex, Recon runs only when the AI calls the MCP tool.
 - **Trigger words miss synonyms nobody listed.** If a prompt uses a word that isn't on a rule's list, the prompt hook skips the model for it. The full check before a merge or deploy still catches it.
-- **A reused answer can be up to 10 minutes old.** It is dropped if a rule changes, but not if the on-call person changes. The check before a push, merge or deploy never reuses an answer.
 - **The eval is small.** 12 cases are enough to catch big regressions, not to measure accuracy.
 - **One timezone per deployment**, set by `RECON_TIMEZONE`.
 

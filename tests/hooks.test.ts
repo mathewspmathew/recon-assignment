@@ -63,6 +63,27 @@ describe("prompt hook (UserPromptSubmit)", () => {
     expect(body.hookSpecificOutput.additionalContext).toMatch(/check_id: c-/);
   });
 
+  it("judges only the person's words, not the blocks an editor wraps around them", async () => {
+    setLlmForTests(conflictsLlm([]));
+    const prompt =
+      "<ide_opened_file>The user opened the file /repo/.claude/settings.json in the IDE.</ide_opened_file>\n" +
+      "<ide_selection>The user selected line 4: const total = 0;</ide_selection>\n" +
+      "<browser_instruction># Browser automation\nYou have access to browser tools. Deploy nothing.</browser_instruction>\n" +
+      "<system-reminder>Some reminder.</system-reminder>\nhi";
+    const body = await (await hook(promptHook, { hook_event_name: "UserPromptSubmit", prompt })).json();
+    expect(body.hookSpecificOutput.additionalContext).toMatch(/^Recon checked this request against/);
+    const [latest] = await listChecks(db, { userId: "u-maya", limit: 1 });
+    expect(latest.prompt).toBe("hi");
+  });
+
+  it("does nothing when only editor blocks were sent", async () => {
+    const llm = vi.fn(conflictsLlm(["r-friday"]));
+    setLlmForTests(llm as never);
+    const prompt = "<ide_opened_file>The user opened the file /repo/a.ts in the IDE.</ide_opened_file>";
+    expect(await (await hook(promptHook, { hook_event_name: "UserPromptSubmit", prompt })).json()).toEqual({});
+    expect(llm).not.toHaveBeenCalled();
+  });
+
   it("prompt hook returns additionalContext naming rule #1 on Friday", async () => {
     setLlmForTests(conflictsLlm(["r-friday"]));
     const res = await hook(promptHook, { hook_event_name: "UserPromptSubmit", prompt: "ship my billing fix" });

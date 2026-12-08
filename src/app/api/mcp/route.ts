@@ -27,10 +27,6 @@ const handler = createMcpHandler(
         inputSchema: z.object({
           task: z.string().describe("What the user asked for, in their words."),
           plan: z.string().optional().describe("What you plan to do, including commands such as git push or deploys."),
-          check_id: z
-            .string()
-            .optional()
-            .describe("The check_id Recon already gave for this same request. Recon reuses that answer if it is recent and nothing changed. Leave it out when you give a plan or the task is different."),
         }),
       },
       async (args, ctx) => reconCheck(await callerOf(ctx, "recon_check"), args),

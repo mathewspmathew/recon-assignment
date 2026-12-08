@@ -17,6 +17,16 @@ const WINDOW_MS = 30 * 60_000;
 
 const promptContext = (additionalContext: string): HookReply => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } });
 
+/**
+ * Blocks an editor or the client adds around what the person typed (the VS Code
+ * extension sends the open file, the selection and browser instructions inside
+ * the prompt). Left in, they hide a short message like "hi" from the check.
+ */
+const CLIENT_BLOCKS = /<(ide_[a-z_]+|browser_instruction|system-reminder)\b[^>]*>[\s\S]*?<\/\1>/g;
+
+/** The person's own words: the prompt without the client's added blocks. */
+export const ownWords = (prompt: string) => prompt.replace(CLIENT_BLOCKS, "").trim();
+
 const NO_RULE_WORDS =
   "Recon checked this request: none of Northwind's rules mention anything in it, so no rule applies. Call recon_check before merging, deploying or anything hard to undo.";
 
@@ -26,7 +36,7 @@ const NO_RULE_WORDS =
  * request. Prompts that share no words with any rule skip the model. Never blocks.
  */
 export async function promptHook(caller: Caller, body: { prompt?: unknown }): Promise<HookReply> {
-  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  const prompt = typeof body.prompt === "string" ? ownWords(body.prompt) : "";
   if (!prompt) return {};
   const db = getDb();
   await logConnection(db, { keyId: caller.keyId, tool: caller.tool, method: "hook:UserPromptSubmit" });
@@ -35,7 +45,7 @@ export async function promptHook(caller: Caller, body: { prompt?: unknown }): Pr
   const check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt, tool: caller.tool });
   return promptContext(
     `Recon checked this request against Northwind's rules:\n\n${formatCheck(check)}\n\n` +
-      `If you call recon_check for this same request, pass check_id ${check.id}. Before merging, deploying or anything hard to undo, call it again without check_id and describe that step in plan.`,
+      `Before merging, deploying or anything hard to undo, call recon_check and describe that step in plan.`,
   );
 }
 
@@ -102,8 +112,8 @@ export async function actionHook(caller: Caller, body: { tool_name?: unknown; to
   let check: Check;
   try {
     await logConnection(getDb(), { keyId: caller.keyId, tool: caller.tool, method: "hook:PreToolUse" });
-    // The last gate before a push, merge, deploy or database write: always a full check, never a reused answer.
-    check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt: `About to ${raw.kind}: ${summary}`, tool: caller.tool, reuse: false });
+    // The last gate before a push, merge, deploy or database write: always a full check.
+    check = await runCheck({ userId: caller.userId, projectId: caller.projectId, prompt: `About to ${raw.kind}: ${summary}`, tool: caller.tool });
   } catch (e) {
     // A risky action Recon couldn't check goes to the user, never silently through.
     console.warn(`[recon] action hook check failed: ${e instanceof Error ? e.message : "unknown error"}`);

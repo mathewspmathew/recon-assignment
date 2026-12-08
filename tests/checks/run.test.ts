@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runCheck } from "@/lib/server/checks/run";
 import type { Db } from "@/lib/server/db/client";
 import { LlmError, type Llm } from "@/lib/server/llm";
-import { listChecks, recordOutcome } from "@/lib/server/repo/checks";
-import { updateRule } from "@/lib/server/repo/rules";
+import { listChecks } from "@/lib/server/repo/checks";
 import { checks } from "@/lib/server/db/schema";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
@@ -116,74 +115,17 @@ describe("runCheck", () => {
   });
 });
 
-describe("runCheck reuses a recent identical check", () => {
-  const fromHook = { userId: "u-maya", projectId: "p-billing", prompt: "ship my billing fix", tool: "Claude Code" as const };
-  const counting = () => {
-    const calls = { n: 0 };
+describe("runCheck never reuses an earlier answer", () => {
+  it("checks the same request again, with a model call and a new row each time", async () => {
+    const fromHook = { userId: "u-maya", projectId: "p-billing", prompt: "ship my billing fix", tool: "Claude Code" as const };
+    let calls = 0;
     const llm = (async () => {
-      calls.n++;
+      calls++;
       return { matches: [{ rule_id: "r-friday", status: "conflict", why: "Friday.", quote: "", question: "" }] };
     }) as Llm;
-    return { calls, llm };
-  };
-
-  it("returns the same check, without a model call or a new row, for the same request within 10 minutes", async () => {
-    const { calls, llm } = counting();
     const first = await runCheck(fromHook, { llm, db });
-    const before = await db.$count(checks);
-    const again = await runCheck({ ...fromHook, prompt: "  ship my billing fix " }, { llm, db });
-    expect(again.id).toBe(first.id);
-    expect(again.reused).toBe(true);
-    expect(calls.n).toBe(1);
-    expect(await db.$count(checks)).toBe(before);
-  });
-
-  it("checks again in the Playground, or when the weekday is given", async () => {
-    const { calls, llm } = counting();
-    await runCheck(fromHook, { llm, db });
-    await runCheck({ ...fromHook, tool: "Playground" }, { llm, db });
-    await runCheck({ ...fromHook, weekday: 5 }, { llm, db });
-    expect(calls.n).toBe(3);
-  });
-
-  it("checks again when a rule changed since", async () => {
-    const { calls, llm } = counting();
-    await runCheck(fromHook, { llm, db });
-    await updateRule(db, "r-changelog", { active: false });
-    await runCheck(fromHook, { llm, db });
-    expect(calls.n).toBe(2);
-  });
-
-  it("checks again after 10 minutes", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      const { calls, llm } = counting();
-      await runCheck(fromHook, { llm, db });
-      vi.setSystemTime(Date.now() + 11 * 60_000);
-      await runCheck(fromHook, { llm, db });
-      expect(calls.n).toBe(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("checks again when the earlier check already has a recorded decision", async () => {
-    const { calls, llm } = counting();
-    const first = await runCheck(fromHook, { llm, db });
-    await recordOutcome(db, first.id, "overridden", "Priya approved in #oncall.");
     const again = await runCheck(fromHook, { llm, db });
     expect(again.id).not.toBe(first.id);
-    expect(calls.n).toBe(2);
-  });
-
-  it("never reuses an answer from the keyword fallback", async () => {
-    const down = (async () => {
-      throw new LlmError("down");
-    }) as Llm;
-    const first = await runCheck(fromHook, { llm: down, db });
-    const { calls, llm } = counting();
-    const again = await runCheck(fromHook, { llm, db });
-    expect(again.id).not.toBe(first.id);
-    expect(calls.n).toBe(1);
+    expect(calls).toBe(2);
   });
 });

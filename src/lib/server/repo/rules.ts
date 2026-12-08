@@ -199,7 +199,7 @@ export async function updateRule(db: Db, id: string, patch: RulePatch): Promise<
 
   const set: Partial<typeof rules.$inferInsert> = {};
   if (typeof patch.active === "boolean" && patch.active !== rule.active) {
-    // Switching a rule on or off changes what Recon checks, so reused checks must see it.
+    // Switching a rule on or off changes what Recon checks, so it counts as an update.
     set.active = patch.active;
     set.updatedAt = new Date();
   }

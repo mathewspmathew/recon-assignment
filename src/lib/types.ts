@@ -95,8 +95,6 @@ export interface Check {
   questions: string[];
   outcome: Outcome;
   reason: string | null;
-  /** Set when Recon returned an earlier check for the same request instead of checking again. */
-  reused?: boolean;
 }
 
 /** One row of the violations log: a check that conflicted with one rule. */
@@ -191,6 +189,4 @@ export interface RunCheckInput {
   tool: Tool;
   /** 0 = Sunday … 5 = Friday. Defaults to today. */
   weekday?: number;
-  /** Allow returning a recent identical check. Default true; the action hook and the Playground never reuse. */
-  reuse?: boolean;
 }
